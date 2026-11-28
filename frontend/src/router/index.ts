@@ -1,0 +1,50 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import AuthView from '../views/AuthView.vue'
+import DashboardView from '../views/DashboardView.vue'
+import { useAuthStore } from '../stores/auth'
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    {
+      path: '/',
+      name: 'home',
+      component: DashboardView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/login',
+      name: 'login',
+      component: AuthView,
+      props: { mode: 'login' },
+      meta: { guestOnly: true },
+    },
+    {
+      path: '/register',
+      name: 'register',
+      component: AuthView,
+      props: { mode: 'register' },
+      meta: { guestOnly: true },
+    },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: { name: 'home' },
+    },
+  ],
+})
+
+router.beforeEach(async (to) => {
+  const auth = useAuthStore()
+
+  if (!auth.initialized) {
+    await auth.loadCurrentUser()
+  }
+
+  if (to.meta.requiresAuth && !auth.user) {
+    return { name: 'login' }
+  }
+
+  if (to.meta.guestOnly && auth.user) {
+    return { name: 'home' }
+  }
+})
