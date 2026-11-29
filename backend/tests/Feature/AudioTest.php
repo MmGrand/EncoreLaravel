@@ -127,4 +127,85 @@ class AudioTest extends TestCase
             ])
             ->assertNotFound();
     }
+
+    public function test_playback_url_does_not_expose_an_unattached_upload_to_its_owner(): void
+    {
+        $owner = User::factory()->create();
+        $intent = AudioUploadIntent::create([
+            'user_id' => $owner->id,
+            'object_key' => 'audio/owner/unattached.wav',
+            'mime_type' => 'audio/wav',
+            'size_bytes' => 1024,
+            'expires_at' => now()->addDay(),
+        ]);
+
+        $this->actingAs($owner)
+            ->postJson('/api/audio/playback-url', ['object_key' => $intent->object_key])
+            ->assertNotFound()
+            ->assertJsonMissingPath('playback_url');
+
+        $this->assertNull($intent->fresh()->attached_at);
+    }
+
+    public function test_cleanup_deletes_only_expired_unattached_uploads_at_least_24_hours_old(): void
+    {
+        $this->freezeTime();
+        Storage::fake('s3');
+        $owner = User::factory()->create();
+        $makeIntent = function (string $key, int $ageHours, bool $attached, bool $expired = true) use ($owner): AudioUploadIntent {
+            $intent = AudioUploadIntent::create([
+                'user_id' => $owner->id,
+                'object_key' => $key,
+                'mime_type' => 'audio/wav',
+                'size_bytes' => 12,
+                'expires_at' => $expired ? now()->subMinute() : now()->addHour(),
+                'attached_at' => $attached ? now()->subHours(2) : null,
+            ]);
+            $intent->created_at = now()->subHours($ageHours);
+            $intent->save();
+            Storage::disk('s3')->put($key, 'test');
+
+            return $intent;
+        };
+
+        $expired = $makeIntent('audio/expired.wav', 24, false);
+        $fresh = $makeIntent('audio/fresh.wav', 23, false);
+        $attached = $makeIntent('audio/attached.wav', 48, true);
+        $unexpired = $makeIntent('audio/unexpired.wav', 48, false, false);
+
+        $this->artisan('audio:cleanup')->assertSuccessful();
+
+        Storage::disk('s3')->assertMissing($expired->object_key);
+        $this->assertDatabaseMissing('audio_upload_intents', ['id' => $expired->id]);
+        foreach ([$fresh, $attached, $unexpired] as $intent) {
+            Storage::disk('s3')->assertExists($intent->object_key);
+            $this->assertDatabaseHas('audio_upload_intents', ['id' => $intent->id]);
+        }
+    }
+
+    public function test_cleanup_preserves_intent_if_storage_deletion_fails(): void
+    {
+        $intent = AudioUploadIntent::create([
+            'user_id' => User::factory()->create()->id,
+            'object_key' => 'audio/failed-delete.wav',
+            'mime_type' => 'audio/wav',
+            'size_bytes' => 12,
+            'expires_at' => now()->subDay(),
+        ]);
+        $intent->created_at = now()->subDays(2);
+        $intent->save();
+
+        $disk = \Mockery::mock();
+        $disk->shouldReceive('delete')->once()->with($intent->object_key)->andReturnFalse();
+        Storage::shouldReceive('disk')->once()->with('s3')->andReturn($disk);
+
+        try {
+            $this->artisan('audio:cleanup')->run();
+            $this->fail('Cleanup should report the failed storage deletion.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Failed to delete audio object', $exception->getMessage());
+        }
+
+        $this->assertDatabaseHas('audio_upload_intents', ['id' => $intent->id]);
+    }
 }

@@ -19,6 +19,8 @@ const waveform = ref<HTMLDivElement | null>(null)
 const errorMessage = ref('')
 const isReady = ref(false)
 const isProcessing = ref(false)
+const isPlaying = ref(false)
+const volume = ref(1)
 let wavesurfer: WaveSurfer | null = null
 let regions: ReturnType<typeof RegionsPlugin.create> | null = null
 let regionId: string | null = null
@@ -43,6 +45,7 @@ function cleanupPlayer(): void {
   }
   selectedBuffer = null
   isReady.value = false
+  isPlaying.value = false
 }
 
 async function onFileChange(event: Event): Promise<void> {
@@ -71,10 +74,19 @@ async function onFileChange(event: Event): Promise<void> {
       progressColor: '#7c3aed',
       height: 120,
     })
+    wavesurfer.setVolume(volume.value)
+    wavesurfer.on('play', () => { isPlaying.value = true })
+    wavesurfer.on('pause', () => { isPlaying.value = false })
+    wavesurfer.on('finish', () => { isPlaying.value = false })
+    wavesurfer.on('timeupdate', (time) => {
+      const range = getRegionRange()
+      if (wavesurfer?.isPlaying() && range && time >= range.end) {
+        wavesurfer.pause()
+      }
+    })
     regions = wavesurfer.registerPlugin(RegionsPlugin.create())
 
     await wavesurfer.load(objectUrl)
-    isReady.value = true
 
     const end = Math.min(selectedBuffer.duration, MAX_FRAGMENT_DURATION_SECONDS)
     const region = regions.addRegion({
@@ -85,6 +97,7 @@ async function onFileChange(event: Event): Promise<void> {
       color: 'rgba(124, 58, 237, 0.18)',
     })
     regionId = region.id
+    isReady.value = true
   } catch {
     cleanupPlayer()
     errorMessage.value = 'Не удалось декодировать аудиофайл. Проверьте формат или повреждение файла.'
@@ -97,10 +110,29 @@ function getRegionRange(): { start: number; end: number } | null {
   return region ? { start: region.start, end: region.end } : null
 }
 
-function playFragment(): void {
+async function togglePlayback(): Promise<void> {
   const range = getRegionRange()
   if (!range || !wavesurfer) return
-  void wavesurfer.play(range.start, range.end)
+
+  if (wavesurfer.isPlaying()) {
+    wavesurfer.pause()
+    return
+  }
+
+  const currentTime = wavesurfer.getCurrentTime()
+  const start = currentTime >= range.start && currentTime < range.end
+    ? currentTime
+    : range.start
+
+  try {
+    await wavesurfer.play(start, range.end)
+  } catch {
+    errorMessage.value = 'Не удалось воспроизвести аудиофрагмент.'
+  }
+}
+
+function updateVolume(): void {
+  wavesurfer?.setVolume(volume.value)
 }
 
 async function trimAndUpload(): Promise<void> {
@@ -205,9 +237,13 @@ onBeforeUnmount(cleanupPlayer)
     <div ref="waveform" class="mt-5 min-h-30 rounded-xl bg-slate-50" />
 
     <div v-if="isReady" class="mt-4 flex flex-wrap gap-3">
-      <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700" @click="playFragment">
-        Прослушать фрагмент
+      <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700" @click="togglePlayback">
+        {{ isPlaying ? 'Пауза' : 'Прослушать фрагмент' }}
       </button>
+      <label class="flex items-center gap-2 text-sm font-medium text-slate-700">
+        Громкость
+        <input v-model.number="volume" type="range" min="0" max="1" step="0.05" @input="updateVolume" />
+      </label>
       <button type="button" :disabled="isProcessing" class="rounded-xl bg-violet-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" @click="trimAndUpload">
         {{ isProcessing ? 'Загрузка…' : 'Обрезать и сохранить' }}
       </button>

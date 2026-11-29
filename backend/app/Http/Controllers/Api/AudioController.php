@@ -44,59 +44,6 @@ class AudioController extends Controller
 
     public function playbackUrl(AudioPlaybackUrlRequest $request): JsonResponse
     {
-        $intent = AudioUploadIntent::where('object_key', $request->validated('object_key'))
-            ->where('user_id', $request->user()->getKey())
-            ->first();
-
-        if (! $intent) {
-            return response()->json(['message' => 'Audio object is not available to this user.'], 404);
-        }
-
-        if ($intent->expires_at->isPast()) {
-            return response()->json(['message' => 'Audio upload intent has expired.'], 410);
-        }
-
-        $disk = Storage::disk('s3');
-
-        if (! $disk->exists($intent->object_key)) {
-            return response()->json(['message' => 'Audio object was not found.'], 404);
-        }
-
-        $metadata = $disk->getMetadata($intent->object_key);
-        $size = (int) ($metadata['size'] ?? 0);
-        $mimeType = $metadata['mimetype'] ?? $metadata['metadata']['ContentType'] ?? null;
-
-        if ($size !== $intent->size_bytes || $mimeType !== 'audio/wav') {
-            $disk->delete($intent->object_key);
-            $intent->delete();
-
-            return response()->json(['message' => 'Uploaded audio is invalid.'], 422);
-        }
-
-        $stream = $disk->readStream($intent->object_key);
-        if (! is_resource($stream)) {
-            return response()->json(['message' => 'Uploaded audio could not be read.'], 422);
-        }
-
-        $header = fread($stream, 12);
-        fclose($stream);
-
-        if (! is_string($header) || substr($header, 0, 4) !== 'RIFF' || substr($header, 8, 4) !== 'WAVE') {
-            $disk->delete($intent->object_key);
-            $intent->delete();
-
-            return response()->json(['message' => 'Uploaded audio is not a valid WAV file.'], 422);
-        }
-
-        $intent->attached_at = now();
-        $intent->save();
-
-        return response()->json([
-            'playback_url' => $disk->temporaryUrl(
-                $intent->object_key,
-                now()->addMinutes(5)
-            ),
-            'expires_at' => now()->addMinutes(5)->toISOString(),
-        ]);
+        return response()->json(['message' => 'Audio playback is unavailable until it is attached to a quiz.'], 404);
     }
 }
