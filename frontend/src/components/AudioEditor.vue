@@ -8,11 +8,13 @@ import {
   audioBufferToWav,
   MAX_FRAGMENT_DURATION_SECONDS,
   MAX_FRAGMENT_SIZE_BYTES,
+  MAX_SOURCE_SIZE_BYTES,
   validateSourceFile,
 } from '../lib/audio'
 
 const emit = defineEmits<{
   uploaded: [objectKey: string]
+  processing: [active: boolean]
 }>()
 
 const waveform = ref<HTMLDivElement | null>(null)
@@ -54,7 +56,13 @@ async function onFileChange(event: Event): Promise<void> {
 
   errorMessage.value = ''
   cleanupPlayer()
+  if (file.size > MAX_SOURCE_SIZE_BYTES) {
+    errorMessage.value = 'Исходный файл больше 100 MiB.'
+    return
+  }
 
+  isProcessing.value = true
+  emit('processing', true)
   try {
     objectUrl = URL.createObjectURL(file)
     audioContext = new AudioContext()
@@ -101,6 +109,9 @@ async function onFileChange(event: Event): Promise<void> {
   } catch {
     cleanupPlayer()
     errorMessage.value = 'Не удалось декодировать аудиофайл. Проверьте формат или повреждение файла.'
+  } finally {
+    isProcessing.value = false
+    emit('processing', false)
   }
 }
 
@@ -152,6 +163,7 @@ async function trimAndUpload(): Promise<void> {
 
   errorMessage.value = ''
   isProcessing.value = true
+  emit('processing', true)
 
   try {
     const sampleRate = selectedBuffer.sampleRate
@@ -210,6 +222,7 @@ async function trimAndUpload(): Promise<void> {
     }
   } finally {
     isProcessing.value = false
+    emit('processing', false)
   }
 }
 
@@ -228,6 +241,7 @@ onBeforeUnmount(cleanupPlayer)
         <input
           class="sr-only"
           type="file"
+          :disabled="isProcessing"
           accept=".mp3,.wav,.m4a,.aac,.webm,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/webm,audio/ogg"
           @change="onFileChange"
         />

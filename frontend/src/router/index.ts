@@ -1,11 +1,31 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '../views/AuthView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import QuizListView from '../views/QuizListView.vue'
+import QuizEditorView from '../views/QuizEditorView.vue'
 import { useAuthStore } from '../stores/auth'
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    {
+      path: '/quizzes',
+      name: 'quizzes',
+      component: QuizListView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/quizzes/new',
+      name: 'quiz-create',
+      component: QuizEditorView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/quizzes/:id/edit',
+      name: 'quiz-edit',
+      component: QuizEditorView,
+      meta: { requiresAuth: true },
+    },
     {
       path: '/',
       name: 'home',

@@ -31,8 +31,11 @@ API применяет миграции при запуске. Для загру
 
 ## Проверки
 
+Для backend-тестов нужна отдельная база PostgreSQL: тесты очищают её таблицы. Создайте её один раз и укажите имя, заканчивающееся на `_test`:
+
 ```powershell
-docker compose run --rm -e APP_ENV=testing api php artisan test
+docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" encore_test'
+docker compose run --rm -e TEST_DB_DATABASE=encore_test api php artisan test
 docker compose exec frontend npm test
 docker compose exec frontend npm run build
 ```

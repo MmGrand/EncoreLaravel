@@ -1,0 +1,273 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AudioUploadIntent;
+use App\Models\User;
+use Illuminate\Database\QueryException;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use Mockery;
+use Tests\TestCase;
+
+class QuizTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function upload(User $user, string $key, int $frames = 800): void
+    {
+        $data = str_repeat("\0", $frames * 2);
+        $wav = 'RIFF'.pack('V', 36 + strlen($data)).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16).'data'.pack('V', strlen($data)).$data;
+        Storage::disk('s3')->put($key, $wav);
+        AudioUploadIntent::create([
+            'user_id' => $user->id, 'object_key' => $key, 'mime_type' => 'audio/wav',
+            'size_bytes' => strlen($wav), 'expires_at' => now()->addDay(),
+        ]);
+    }
+
+    private function payload(string $key): array
+    {
+        return [
+            'title' => 'Quiz',
+            'description' => 'Description',
+            'questions' => [[
+                'text' => 'Question', 'audio_path' => $key,
+                'options' => [
+                    ['text' => 'Yes', 'is_correct' => true],
+                    ['text' => 'No', 'is_correct' => false],
+                ],
+            ]],
+        ];
+    }
+
+    private function audioDisk(string $mime = 'audio/wav'): void
+    {
+        $fake = Storage::fake('s3');
+        $disk = Mockery::mock();
+        foreach (['put', 'exists', 'copy', 'size', 'get', 'delete'] as $method) {
+            $disk->shouldReceive($method)->andReturnUsing(fn (...$args) => $fake->$method(...$args));
+        }
+        $disk->shouldReceive('mimeType')->andReturn($mime);
+        Storage::shouldReceive('disk')->with('s3')->andReturn($disk);
+    }
+
+    public function test_create_update_reorder_delete_and_owner_access(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $this->upload($owner, 'audio/first.wav');
+        $this->upload($owner, 'audio/second.wav');
+        $data = $this->payload('audio/first.wav');
+        $data['questions'][] = $this->payload('audio/second.wav')['questions'][0];
+        $created = $this->actingAs($owner)->postJson('/api/quizzes', $data)->assertCreated()->json('data');
+        $this->assertSame(100, $created['questions'][0]['audio_duration_ms']);
+        $this->assertNotSame('audio/first.wav', $created['questions'][0]['audio_path']);
+        $this->actingAs($other)->getJson('/api/quizzes/'.$created['id'])->assertNotFound();
+
+        $data['questions'] = array_reverse($created['questions']);
+        foreach ($data['questions'] as &$question) {
+            $question['options'] = array_reverse($question['options']);
+        }
+        unset($question);
+        $updated = $this->actingAs($owner)->putJson('/api/quizzes/'.$created['id'], $data)->assertOk()->json('data');
+        $this->assertSame($created['questions'][1]['id'], $updated['questions'][0]['id']);
+        $this->assertSame($created['questions'][1]['options'][1]['id'], $updated['questions'][0]['options'][0]['id']);
+        $this->actingAs($owner)->deleteJson('/api/quizzes/'.$created['id'])->assertNoContent();
+        $this->assertDatabaseCount('quizzes', 0);
+        $this->assertDatabaseHas('audio_deletions', ['object_key' => $created['questions'][0]['audio_path']]);
+    }
+
+    public function test_rejects_foreign_audio_and_invalid_answers_without_partial_writes(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $this->upload($other, 'audio/foreign.wav');
+        $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/foreign.wav'))->assertUnprocessable();
+        $this->assertDatabaseCount('quizzes', 0);
+        $data = $this->payload('audio/foreign.wav');
+        $data['questions'][0]['options'][1]['is_correct'] = true;
+        $this->actingAs($owner)->postJson('/api/quizzes', $data)->assertUnprocessable();
+        $this->assertDatabaseCount('quizzes', 0);
+    }
+
+    public function test_rejects_foreign_nested_ids_and_rolls_back_title(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/one.wav');
+        $this->upload($owner, 'audio/two.wav');
+        $first = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/one.wav'))->assertCreated()->json('data');
+        $second = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/two.wav'))->assertCreated()->json('data');
+        $payload = $first;
+        $payload['title'] = 'Changed';
+        $payload['questions'][0]['options'][0]['id'] = $second['questions'][0]['options'][0]['id'];
+        $this->putJson('/api/quizzes/'.$first['id'], $payload)->assertUnprocessable();
+        $this->assertSame('Quiz', DB::table('quizzes')->where('id', $first['id'])->value('title'));
+    }
+
+    public function test_rejects_reuse_and_expired_or_corrupted_uploads(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/used.wav');
+        $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/used.wav'))->assertCreated();
+        $this->postJson('/api/quizzes', $this->payload('audio/used.wav'))->assertUnprocessable();
+        $this->upload($owner, 'audio/expired.wav');
+        AudioUploadIntent::where('object_key', 'audio/expired.wav')->update(['expires_at' => now()->subSecond()]);
+        $this->postJson('/api/quizzes', $this->payload('audio/expired.wav'))->assertUnprocessable();
+        $this->upload($owner, 'audio/corrupt.wav');
+        Storage::disk('s3')->put('audio/corrupt.wav', str_repeat('x', 1644));
+        $this->postJson('/api/quizzes', $this->payload('audio/corrupt.wav'))->assertUnprocessable();
+        $this->assertDatabaseCount('quizzes', 1);
+    }
+
+    public function test_playback_is_only_available_to_owner_for_attached_audio(): void
+    {
+        $this->audioDisk();
+        $publicDisk = Mockery::mock();
+        $publicDisk->shouldReceive('temporaryUrl')->once()->andReturn('https://storage.example/signed');
+        Storage::shouldReceive('disk')->with('s3_upload')->andReturn($publicDisk);
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $this->upload($owner, 'audio/preview.wav');
+        $created = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/preview.wav'))->assertCreated()->json('data');
+        $key = $created['questions'][0]['audio_path'];
+        $this->postJson('/api/audio/playback-url', ['object_key' => $key])
+            ->assertOk()->assertJsonPath('playback_url', 'https://storage.example/signed');
+        $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])->assertNotFound();
+        $this->actingAs($owner)->postJson('/api/audio/playback-url', ['object_key' => 'audio/preview.wav'])->assertNotFound();
+    }
+
+    public function test_replacement_schedules_old_audio_for_cleanup(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/old.wav');
+        $this->upload($owner, 'audio/new.wav');
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/old.wav'))->assertCreated()->json('data');
+        $old = $quiz['questions'][0]['audio_path'];
+        $quiz['questions'][0]['audio_path'] = 'audio/new.wav';
+        $this->putJson('/api/quizzes/'.$quiz['id'], $quiz)->assertOk();
+        $this->assertDatabaseHas('audio_deletions', ['object_key' => $old]);
+        $this->artisan('audio:cleanup')->assertSuccessful();
+        $this->assertDatabaseMissing('audio_deletions', ['object_key' => $old]);
+        $this->assertFalse(Storage::disk('s3')->exists($old));
+    }
+
+    public function test_wav_fragment_duration_limit_is_enforced(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/limit.wav', 240000);
+        $this->upload($owner, 'audio/over-limit.wav', 240001);
+        $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/limit.wav'))
+            ->assertCreated()->assertJsonPath('data.questions.0.audio_duration_ms', 30000);
+        $this->postJson('/api/quizzes', $this->payload('audio/over-limit.wav'))->assertUnprocessable();
+        $this->assertDatabaseCount('quizzes', 1);
+    }
+
+    public function test_cleanup_retries_failed_deletions(): void
+    {
+        DB::table('audio_deletions')->insert([
+            'object_key' => 'quiz-audio/pending.wav',
+            'available_at' => now()->subMinute(),
+            'created_at' => now(),
+            'updated_at' => now(),
+        ]);
+        $disk = Mockery::mock();
+        $disk->shouldReceive('delete')->twice()->with('quiz-audio/pending.wav')->andReturn(false, true);
+        Storage::shouldReceive('disk')->with('s3')->twice()->andReturn($disk);
+        try {
+            $this->artisan('audio:cleanup')->run();
+            $this->fail('Deletion failure must be reported.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('Failed to delete audio object', $exception->getMessage());
+        }
+        $this->assertDatabaseHas('audio_deletions', ['object_key' => 'quiz-audio/pending.wav']);
+        $this->artisan('audio:cleanup')->assertSuccessful();
+        $this->assertDatabaseMissing('audio_deletions', ['object_key' => 'quiz-audio/pending.wav']);
+    }
+
+    public function test_quiz_routes_require_authentication(): void
+    {
+        $this->getJson('/api/quizzes')->assertUnauthorized();
+        $this->postJson('/api/quizzes', $this->payload('audio/unused.wav'))->assertUnauthorized();
+        $this->putJson('/api/quizzes/1', $this->payload('audio/unused.wav'))->assertUnauthorized();
+        $this->deleteJson('/api/quizzes/1')->assertUnauthorized();
+    }
+
+    public function test_requires_valid_question_and_option_counts(): void
+    {
+        $user = User::factory()->create();
+        $data = $this->payload('audio/unused.wav');
+        $data['questions'] = [];
+        $this->actingAs($user)->postJson('/api/quizzes', $data)->assertUnprocessable();
+        $data = $this->payload('audio/unused.wav');
+        $data['questions'][0]['options'] = [['text' => 'Only', 'is_correct' => true]];
+        $this->postJson('/api/quizzes', $data)->assertUnprocessable();
+        $data['questions'][0]['options'] = array_fill(0, 7, ['text' => 'Answer', 'is_correct' => false]);
+        $data['questions'][0]['options'][0]['is_correct'] = true;
+        $this->postJson('/api/quizzes', $data)->assertUnprocessable();
+        $this->assertDatabaseCount('quizzes', 0);
+    }
+
+    public function test_audio_metadata_must_match_upload_intent(): void
+    {
+        $this->audioDisk('audio/mpeg');
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/wrong-type.wav');
+        $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/wrong-type.wav'))->assertUnprocessable();
+        $this->assertDatabaseCount('quizzes', 0);
+    }
+
+    public function test_failed_update_keeps_old_audio_and_cleans_up_new_copy_later(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/original.wav');
+        $this->upload($owner, 'audio/replacement.wav');
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/original.wav'))->assertCreated()->json('data');
+        $original = $quiz['questions'][0]['audio_path'];
+        $quiz['questions'][0]['audio_path'] = 'audio/replacement.wav';
+        $quiz['questions'][] = $this->payload('audio/missing.wav')['questions'][0];
+        $this->putJson('/api/quizzes/'.$quiz['id'], $quiz)->assertUnprocessable();
+        $this->assertDatabaseHas('questions', ['id' => $quiz['questions'][0]['id'], 'audio_path' => $original]);
+        $this->assertNull(AudioUploadIntent::where('object_key', 'audio/replacement.wav')->firstOrFail()->attached_at);
+        $this->assertTrue(Storage::disk('s3')->exists($original));
+        $this->travel(25)->hours();
+        $this->artisan('audio:cleanup')->assertSuccessful();
+        $this->assertTrue(Storage::disk('s3')->exists($original));
+        $this->assertDatabaseCount('audio_deletions', 0);
+    }
+
+    public function test_database_rejects_negative_question_and_option_values(): void
+    {
+        $quizId = DB::table('quizzes')->insertGetId([
+            'user_id' => User::factory()->create()->id,
+            'title' => 'Quiz',
+        ]);
+        $questionId = DB::table('questions')->insertGetId([
+            'quiz_id' => $quizId,
+            'text' => 'Question',
+            'audio_path' => 'test.wav',
+            'audio_duration_ms' => 0,
+            'position' => 0,
+        ]);
+
+        foreach ([
+            ['questions', ['quiz_id' => $quizId, 'text' => 'Question', 'audio_path' => 'one.wav', 'audio_duration_ms' => -1, 'position' => 1]],
+            ['questions', ['quiz_id' => $quizId, 'text' => 'Question', 'audio_path' => 'two.wav', 'audio_duration_ms' => 0, 'position' => -1]],
+            ['options', ['question_id' => $questionId, 'text' => 'Option', 'position' => -1]],
+        ] as [$table, $values]) {
+            try {
+                DB::transaction(fn () => DB::table($table)->insert($values));
+                $this->fail('A negative value must violate the PostgreSQL check constraint.');
+            } catch (QueryException $exception) {
+                $this->assertSame('23514', $exception->errorInfo[0]);
+            }
+        }
+    }
+}
