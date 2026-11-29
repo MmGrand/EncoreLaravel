@@ -2,12 +2,10 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import AudioEditor from '../components/AudioEditor.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
 const errorMessage = ref('')
-const uploadedObjectKey = ref('')
 
 async function signOut(): Promise<void> {
   errorMessage.value = ''
@@ -20,9 +18,6 @@ async function signOut(): Promise<void> {
   }
 }
 
-function onUploaded(objectKey: string): void {
-  uploadedObjectKey.value = objectKey
-}
 </script>
 
 <template>
@@ -31,7 +26,7 @@ function onUploaded(objectKey: string): void {
       <div>
         <p class="text-sm font-semibold text-violet-700">Личный кабинет</p>
         <h1 class="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Привет, {{ auth.user?.name }}</h1>
-        <p class="mt-2 max-w-xl text-slate-500">Основа приложения готова. Следующим этапом добавим аудиоредактор и загрузку фрагментов.</p>
+        <p class="mt-2 max-w-xl text-slate-500">Создавайте музыкальные квизы и редактируйте вопросы.</p>
       </div>
       <button type="button" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-violet-300 hover:text-violet-800" @click="signOut">
         Выйти
@@ -43,10 +38,7 @@ function onUploaded(objectKey: string): void {
     </p>
 
     <div class="mt-10">
-      <AudioEditor @uploaded="onUploaded" />
-      <p v-if="uploadedObjectKey" class="mt-4 text-sm text-slate-500">
-        Аудиофрагмент загружен. Привязка к квизу появится на этапе CRUD.
-      </p>
+      <RouterLink :to="{ name: 'quizzes' }" class="inline-flex rounded-xl bg-violet-700 px-5 py-3 font-semibold text-white hover:bg-violet-800">Мои квизы</RouterLink>
     </div>
   </section>
 </template>

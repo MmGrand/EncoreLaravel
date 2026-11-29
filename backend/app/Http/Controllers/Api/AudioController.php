@@ -7,6 +7,7 @@ use App\Http\Requests\AudioPlaybackUrlRequest;
 use App\Http\Requests\AudioUploadUrlRequest;
 use App\Http\Resources\AudioUploadResource;
 use App\Models\AudioUploadIntent;
+use App\Models\Question;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -44,6 +45,15 @@ class AudioController extends Controller
 
     public function playbackUrl(AudioPlaybackUrlRequest $request): JsonResponse
     {
-        return response()->json(['message' => 'Audio playback is unavailable until it is attached to a quiz.'], 404);
+        $key = $request->validated()['object_key'];
+        $exists = Question::query()
+            ->where('audio_path', $key)
+            ->whereHas('quiz', fn ($query) => $query->where('user_id', $request->user()->id))
+            ->exists();
+        abort_unless($exists, 404);
+
+        return response()->json([
+            'playback_url' => Storage::disk('s3_upload')->temporaryUrl($key, now()->addMinutes(5)),
+        ]);
     }
 }

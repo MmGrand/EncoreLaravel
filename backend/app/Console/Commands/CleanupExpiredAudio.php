@@ -48,6 +48,32 @@ class CleanupExpiredAudio extends Command
                 }
             });
 
+        DB::table('audio_deletions')
+            ->where('available_at', '<=', $now)
+            ->orderBy('id')
+            ->chunkById(100, function ($deletions) use ($disk, $now): void {
+                foreach ($deletions as $deletion) {
+                    DB::transaction(function () use ($disk, $deletion, $now): void {
+                        $current = DB::table('audio_deletions')
+                            ->where('id', $deletion->id)
+                            ->where('available_at', '<=', $now)
+                            ->lockForUpdate()
+                            ->first();
+                        if ($current === null) {
+                            return;
+                        }
+                        if (! $disk->delete($current->object_key)) {
+                            throw new RuntimeException("Failed to delete audio object [{$current->object_key}].");
+                        }
+                        AudioUploadIntent::query()
+                            ->where('object_key', $current->object_key)
+                            ->whereNotNull('attached_at')
+                            ->delete();
+                        DB::table('audio_deletions')->where('id', $current->id)->delete();
+                    });
+                }
+            });
+
         return self::SUCCESS;
     }
 }

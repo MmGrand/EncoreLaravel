@@ -86,6 +86,20 @@ afterEach(() => {
 })
 
 describe('audio preview', () => {
+  it('rejects oversized files before decoding', async () => {
+    const decode = vi.spyOn(AudioContext.prototype, 'decodeAudioData')
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    const file = new File(['audio'], 'large.wav', { type: 'audio/wav' })
+    Object.defineProperty(file, 'size', { value: 100 * 1024 * 1024 + 1 })
+    const files = new DataTransfer()
+    files.items.add(file)
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(container.textContent).toContain('Исходный файл больше 100 MiB')
+    expect(decode).not.toHaveBeenCalled()
+  })
+
   it('pauses, resumes at the same position, and stops at the selection end', async () => {
     await chooseFile()
     const button = container.querySelector<HTMLButtonElement>('button')!
