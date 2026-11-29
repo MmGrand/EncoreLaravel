@@ -52,6 +52,68 @@ class AuthTest extends TestCase
         $this->assertDatabaseCount('users', 1);
     }
 
+    public function test_registration_accepts_an_eight_character_password(): void
+    {
+        $this->postJson('/api/register', [
+            'name' => 'Quiz Maker',
+            'email' => 'maker@example.com',
+            'password' => '12345678',
+            'password_confirmation' => '12345678',
+        ])->assertCreated();
+
+        $this->assertAuthenticated();
+    }
+
+    public function test_registration_rejects_a_seven_character_password_with_a_readable_message(): void
+    {
+        app()->setLocale('ru');
+
+        $this->postJson('/api/register', [
+            'name' => 'Quiz Maker',
+            'email' => 'maker@example.com',
+            'password' => '1234567',
+            'password_confirmation' => '1234567',
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.password.0', 'Поле «пароль» должно содержать не менее 8 символов.');
+
+        $this->assertDatabaseCount('users', 0);
+    }
+
+    public function test_registration_returns_a_readable_confirmation_error(): void
+    {
+        app()->setLocale('ru');
+
+        $this->postJson('/api/register', [
+            'name' => 'Quiz Maker',
+            'email' => 'maker@example.com',
+            'password' => '12345678',
+            'password_confirmation' => '87654321',
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.password.0', 'Пароли не совпадают.');
+    }
+
+    public function test_registration_returns_readable_email_errors(): void
+    {
+        app()->setLocale('ru');
+        User::factory()->create(['email' => 'taken@example.com']);
+
+        $this->postJson('/api/register', [
+            'name' => 'Quiz Maker',
+            'email' => 'taken@example.com',
+            'password' => '12345678',
+            'password_confirmation' => '12345678',
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.email.0', 'Такое значение поля «электронная почта» уже используется.');
+
+        $this->postJson('/api/register', [
+            'name' => 'Quiz Maker',
+            'email' => 'invalid',
+            'password' => '12345678',
+            'password_confirmation' => '12345678',
+        ])->assertUnprocessable()
+            ->assertJsonPath('errors.email.0', 'Введите корректный адрес электронной почты.');
+    }
+
     public function test_user_can_login_and_logout(): void
     {
         $user = User::factory()->create([
@@ -76,13 +138,14 @@ class AuthTest extends TestCase
 
     public function test_login_rejects_invalid_credentials(): void
     {
+        app()->setLocale('ru');
         $user = User::factory()->create();
 
         $this->postJson('/api/login', [
             'email' => $user->email,
             'password' => 'incorrect-password',
         ])->assertUnprocessable()
-            ->assertJsonValidationErrors('email');
+            ->assertJsonPath('errors.email.0', 'Неверная электронная почта или пароль.');
 
         $this->assertGuest();
     }

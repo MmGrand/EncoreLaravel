@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
@@ -17,14 +17,22 @@ const passwordConfirmation = ref('')
 const errorMessage = ref('')
 const isSubmitting = ref(false)
 
-const isRegistering = props.mode === 'register'
+const isRegistering = computed(() => props.mode === 'register')
+
+watch(() => props.mode, () => {
+  errorMessage.value = ''
+})
 
 function getErrorMessage(error: unknown): string {
   if (axios.isAxiosError(error)) {
+    if (error.response?.status === 429) {
+      return 'Слишком много попыток. Попробуйте позже.'
+    }
+
     const errors = error.response?.data?.errors as Record<string, string[]> | undefined
     const validationMessage = errors ? Object.values(errors).flat().join(' ') : ''
 
-    return validationMessage || error.response?.data?.message || 'Не удалось выполнить запрос. Попробуйте ещё раз.'
+    return validationMessage || 'Не удалось выполнить запрос. Попробуйте ещё раз.'
   }
 
   return 'Не удалось связаться с сервером. Проверьте подключение и повторите попытку.'
@@ -35,7 +43,7 @@ async function submit(): Promise<void> {
   isSubmitting.value = true
 
   try {
-    if (isRegistering) {
+    if (isRegistering.value) {
       await auth.register({
         name: name.value,
         email: email.value,
@@ -97,13 +105,13 @@ async function submit(): Promise<void> {
 
           <label class="block space-y-2">
             <span class="text-sm font-medium text-slate-700">Пароль</span>
-            <input v-model="password" type="password" :autocomplete="isRegistering ? 'new-password' : 'current-password'" :minlength="isRegistering ? 12 : 1" required class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none transition focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
-            <span v-if="isRegistering" class="block text-xs text-slate-500">Не менее 12 символов.</span>
+            <input v-model="password" type="password" :autocomplete="isRegistering ? 'new-password' : 'current-password'" :minlength="isRegistering ? 8 : 1" required class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none transition focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
+            <span v-if="isRegistering" class="block text-xs text-slate-500">Не менее 8 символов.</span>
           </label>
 
           <label v-if="isRegistering" class="block space-y-2">
             <span class="text-sm font-medium text-slate-700">Повторите пароль</span>
-            <input v-model="passwordConfirmation" type="password" autocomplete="new-password" minlength="12" required class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none transition focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
+            <input v-model="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" required class="w-full rounded-xl border border-slate-200 bg-white px-4 py-3 outline-none transition focus:border-violet-500 focus:ring-4 focus:ring-violet-100" />
           </label>
 
           <p v-if="errorMessage" role="alert" class="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
