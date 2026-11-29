@@ -2,10 +2,12 @@
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import AudioEditor from '../components/AudioEditor.vue'
 
 const auth = useAuthStore()
 const router = useRouter()
 const errorMessage = ref('')
+const uploadedObjectKey = ref('')
 
 async function signOut(): Promise<void> {
   errorMessage.value = ''
@@ -16,6 +18,10 @@ async function signOut(): Promise<void> {
   } catch {
     errorMessage.value = 'Не удалось выйти. Проверьте подключение и повторите попытку.'
   }
+}
+
+function onUploaded(objectKey: string): void {
+  uploadedObjectKey.value = objectKey
 }
 </script>
 
@@ -36,9 +42,11 @@ async function signOut(): Promise<void> {
       {{ errorMessage }}
     </p>
 
-    <div class="mt-10 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-      <p class="font-semibold text-slate-800">Пока здесь пусто</p>
-      <p class="mt-1 text-sm text-slate-500">Создание квизов появится на следующем этапе.</p>
+    <div class="mt-10">
+      <AudioEditor @uploaded="onUploaded" />
+      <p v-if="uploadedObjectKey" class="mt-4 text-sm text-slate-500">
+        Аудиофрагмент загружен. Привязка к квизу появится на этапе CRUD.
+      </p>
     </div>
   </section>
 </template>

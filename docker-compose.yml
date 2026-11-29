@@ -17,19 +17,30 @@ services:
       SESSION_DOMAIN: localhost
       SESSION_SECURE_COOKIE: "false"
       SESSION_SAME_SITE: lax
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the root .env file}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the root .env file}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_BUCKET: music-quizzes
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+      AWS_ENDPOINT: http://minio:9000
+      AWS_PUBLIC_ENDPOINT: http://localhost:9000
+      FILESYSTEM_DISK: s3
     volumes:
       - ./backend:/var/www/html
       - backend_vendor:/var/www/html/vendor
     ports:
       - "8000:8000"
-    command: sh -c "php artisan migrate --force && php artisan serve --host=0.0.0.0 --port=8000"
+    command: sh -c "php artisan migrate --force && php artisan s3:setup && php artisan serve --no-reload --host=0.0.0.0 --port=8000"
     depends_on:
       postgres:
         condition: service_healthy
+      minio:
+        condition: service_started
 
   frontend:
     build:
       context: ./frontend
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0"
     environment:
       VITE_API_URL: http://localhost:8000
     volumes:
@@ -63,6 +74,7 @@ services:
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER in the root .env file}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD in the root .env file}
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:5173,http://127.0.0.1:5173
     volumes:
       - minio_data:/data
     ports:

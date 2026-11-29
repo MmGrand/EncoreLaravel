@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\AudioController;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -15,4 +16,9 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/user', fn (Request $request) => (new UserResource($request->user()))
         ->response()
         ->setStatusCode(200));
+
+    Route::middleware('throttle:audio-url')->group(function () {
+        Route::post('/audio/upload-url', [AudioController::class, 'uploadUrl']);
+        Route::post('/audio/playback-url', [AudioController::class, 'playbackUrl']);
+    });
 });
