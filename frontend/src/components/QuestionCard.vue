@@ -1,45 +1,38 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import AudioEditor from './AudioEditor.vue'
-import { api } from '../lib/api'
+import AudioPlayer from './AudioPlayer.vue'
 import type { QuizQuestion } from '../stores/quiz'
 
 const props = defineProps<{
   question: QuizQuestion
   number: number
-  savedAudioPath: string
-  canMoveUp: boolean
-  canMoveDown: boolean
+  audio: Blob | null
   disabled: boolean
 }>()
 const emit = defineEmits<{
-  remove: []
-  move: [direction: -1 | 1]
+  prepared: [audio: Blob]
+  cancelReplacement: []
   processing: [active: boolean]
+  dirty: [active: boolean]
 }>()
 
-const previewUrl = ref('')
-const previewError = ref('')
-const previewLoading = ref(false)
+const replacing = ref(!props.question.audio_path && !props.audio)
+const editingDirty = ref(false)
 
-async function preview(): Promise<void> {
-  previewError.value = ''
-  previewLoading.value = true
-  try {
-    const response = await api.post<{ playback_url: string }>('/audio/playback-url', {
-      object_key: props.savedAudioPath,
-    })
-    previewUrl.value = response.data.playback_url
-  } catch {
-    previewError.value = 'Не удалось получить ссылку на аудио.'
-  } finally {
-    previewLoading.value = false
-  }
+function setDirty(value: boolean): void {
+  editingDirty.value = value
+  emit('dirty', value)
 }
 
-function uploaded(key: string): void {
-  props.question.audio_path = key
-  previewUrl.value = ''
+function closeEditor(): void {
+  if (editingDirty.value && !window.confirm('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  replacing.value = false
+}
+
+function prepared(audio: Blob): void {
+  emit('prepared', audio)
+  replacing.value = false
 }
 
 function selectCorrect(index: number): void {
@@ -59,23 +52,28 @@ function moveOption(index: number, direction: -1 | 1): void {
   <article class="panel space-y-5">
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="section-title">Вопрос {{ number }}</h2>
-      <div class="flex flex-wrap gap-3 text-sm">
-        <button type="button" :disabled="disabled || !canMoveUp" class="text-link" @click="emit('move', -1)">Вверх</button>
-        <button type="button" :disabled="disabled || !canMoveDown" class="text-link" @click="emit('move', 1)">Вниз</button>
-        <button type="button" :disabled="disabled" class="danger-link" @click="emit('remove')">Удалить вопрос</button>
-      </div>
     </div>
     <label class="field">
       Текст вопроса
       <textarea v-model="question.text" required class="input" />
     </label>
-    <div v-if="question.audio_path" class="muted text-sm">
-      <p>{{ question.audio_path === savedAudioPath ? 'Аудиофрагмент сохранён.' : 'Новый аудиофрагмент загружен и будет привязан при сохранении.' }}</p>
-      <button v-if="savedAudioPath && question.audio_path === savedAudioPath" type="button" :disabled="previewLoading" class="text-link mt-2" @click="preview">Прослушать сохранённое аудио</button>
-      <audio v-if="previewUrl" :src="previewUrl" controls class="mt-2 w-full" />
-      <p v-if="previewError" role="alert" class="notice notice-error mt-2">{{ previewError }}</p>
+    <div v-if="question.audio_path || audio" class="panel-raised space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="section-title">Аудиофрагмент</h3>
+          <p class="muted mt-1 text-sm">{{ audio ? 'Новый фрагмент будет сохранён вместе с квизом.' : 'Сохранённый фрагмент' }}</p>
+        </div>
+        <div class="editor-actions">
+          <button v-if="!replacing" type="button" :disabled="disabled" class="button button-secondary" @click="replacing = true">Заменить</button>
+          <button v-if="audio && question.audio_path" type="button" :disabled="disabled || replacing" class="text-link" @click="emit('cancelReplacement')">Отменить замену</button>
+        </div>
+      </div>
+      <AudioPlayer v-if="!replacing" :saved-path="question.audio_path" :audio="audio" />
     </div>
-    <AudioEditor @uploaded="uploaded" @processing="emit('processing', $event)" />
+    <div v-if="replacing" class="space-y-3">
+      <AudioEditor @prepared="prepared" @processing="emit('processing', $event)" @dirty="setDirty" />
+      <button v-if="question.audio_path || audio" type="button" class="text-link text-sm" @click="closeEditor">Отменить выбор файла</button>
+    </div>
     <fieldset class="space-y-3">
       <legend class="font-semibold">Варианты ответа</legend>
       <div v-for="(option, index) in question.options" :key="index" class="option-row">

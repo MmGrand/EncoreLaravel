@@ -23,6 +23,7 @@ export interface QuizSummary {
 }
 
 export interface Quiz extends QuizSummary {
+  updated_at?: string
   questions: QuizQuestion[]
 }
 
