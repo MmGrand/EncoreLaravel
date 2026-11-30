@@ -48,6 +48,8 @@ docker compose exec frontend npm test
 docker compose exec frontend npm run build
 ```
 
+CI запускает backend-тесты с отдельной базой PostgreSQL, frontend-тесты и сборку при push в `main` и `develop`, а также при создании и обновлении pull request. CI не выполняет деплой.
+
 ## API
 
 - `POST /api/register`, `POST /api/login`, `POST /api/logout`, `GET /api/user`
