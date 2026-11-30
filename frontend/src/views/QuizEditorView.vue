@@ -111,27 +111,33 @@ async function save(): Promise<void> {
 </script>
 
 <template>
-  <section class="space-y-6 rounded-3xl bg-white p-7 shadow-xl shadow-slate-900/5 sm:p-10">
-    <RouterLink :to="{ name: 'quizzes' }" class="text-sm text-violet-700">← К списку квизов</RouterLink>
-    <h1 class="text-3xl font-semibold">{{ quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
-    <p v-if="loading">Загрузка…</p>
-    <p v-if="error" role="alert" class="rounded-xl bg-rose-50 p-4 text-sm text-rose-700">{{ error }}</p>
-    <p v-if="saved" role="status" class="text-sm text-emerald-700">Квиз сохранён.</p>
+  <section class="page-stack">
+    <div>
+      <RouterLink :to="{ name: 'quizzes' }" class="text-link text-sm">← К списку квизов</RouterLink>
+      <h1 class="page-title">{{ quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
+      <p class="page-description">Настройте квиз и добавьте вопросы с музыкальными фрагментами.</p>
+    </div>
+    <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
+    <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
+    <p v-if="saved" role="status" class="notice notice-success">Квиз сохранён.</p>
     <form v-if="!loading && ready" class="space-y-6" @submit.prevent="save">
       <fieldset :disabled="saving" class="space-y-6">
-      <label class="block text-sm font-medium">Название
-        <input v-model.trim="title" required maxlength="255" class="mt-2 w-full rounded-xl border border-slate-300 p-3" />
-      </label>
-      <label class="block text-sm font-medium">Описание
-        <textarea v-model.trim="description" maxlength="2000" class="mt-2 w-full rounded-xl border border-slate-300 p-3" />
-      </label>
+      <div class="panel space-y-5">
+        <h2 class="section-title">О квизе</h2>
+        <label class="field">Название
+          <input v-model.trim="title" required maxlength="255" class="input" />
+        </label>
+        <label class="field">Описание
+          <textarea v-model.trim="description" maxlength="2000" class="input" />
+        </label>
+      </div>
       <QuestionCard v-for="(item, index) in questions" :key="item.key" :question="item.question" :number="index + 1"
         :saved-audio-path="item.savedAudioPath" :can-move-up="index > 0" :can-move-down="index < questions.length - 1"
         :disabled="saving || processing.length > 0" @processing="setProcessing(item.key, $event)"
         @move="moveQuestion(index, $event)" @remove="questions.splice(index, 1)" />
-      <div class="flex flex-wrap gap-4">
-        <button type="button" :disabled="saving || processing.length > 0" class="rounded-xl border border-violet-300 px-4 py-3 font-semibold text-violet-700" @click="addQuestion">Добавить вопрос</button>
-        <button type="submit" :disabled="saving || processing.length > 0" class="rounded-xl bg-violet-700 px-5 py-3 font-semibold text-white disabled:opacity-50">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
+      <div class="editor-actions">
+        <button type="button" :disabled="saving || processing.length > 0" class="button button-secondary" @click="addQuestion">Добавить вопрос</button>
+        <button type="submit" :disabled="saving || processing.length > 0" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
       </div>
       </fieldset>
     </form>

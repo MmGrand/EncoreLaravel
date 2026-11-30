@@ -76,10 +76,11 @@ async function onFileChange(event: Event): Promise<void> {
       return
     }
 
+    const styles = getComputedStyle(document.documentElement)
     wavesurfer = WaveSurfer.create({
       container: waveform.value!,
-      waveColor: '#c4b5fd',
-      progressColor: '#7c3aed',
+      waveColor: styles.getPropertyValue('--wave').trim(),
+      progressColor: styles.getPropertyValue('--wave-progress').trim(),
       height: 120,
     })
     wavesurfer.setVolume(volume.value)
@@ -102,7 +103,7 @@ async function onFileChange(event: Event): Promise<void> {
       end,
       drag: true,
       resize: true,
-      color: 'rgba(124, 58, 237, 0.18)',
+      color: styles.getPropertyValue('--wave-region').trim(),
     })
     regionId = region.id
     isReady.value = true
@@ -230,13 +231,13 @@ onBeforeUnmount(cleanupPlayer)
 </script>
 
 <template>
-  <section class="rounded-2xl border border-slate-200 bg-white p-5">
+  <section class="panel-raised">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h2 class="text-lg font-semibold text-slate-950">Аудиофрагмент</h2>
-        <p class="mt-1 text-sm text-slate-500">MP3, WAV, M4A/AAC, WebM или Ogg, до 5 минут.</p>
+        <h3 class="section-title">Аудиофрагмент</h3>
+        <p class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, до 5 минут.</p>
       </div>
-      <label class="inline-flex cursor-pointer items-center justify-center rounded-xl border border-violet-200 px-4 py-2 text-sm font-semibold text-violet-700 hover:border-violet-400">
+      <label class="button button-secondary cursor-pointer">
         Выбрать файл
         <input
           class="sr-only"
@@ -248,22 +249,22 @@ onBeforeUnmount(cleanupPlayer)
       </label>
     </div>
 
-    <div ref="waveform" class="mt-5 min-h-30 rounded-xl bg-slate-50" />
+    <div ref="waveform" class="waveform mt-5" />
 
     <div v-if="isReady" class="mt-4 flex flex-wrap gap-3">
-      <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700" @click="togglePlayback">
+      <button type="button" class="button button-secondary" @click="togglePlayback">
         {{ isPlaying ? 'Пауза' : 'Прослушать фрагмент' }}
       </button>
-      <label class="flex items-center gap-2 text-sm font-medium text-slate-700">
+      <label class="muted flex items-center gap-2 text-sm font-medium">
         Громкость
         <input v-model.number="volume" type="range" min="0" max="1" step="0.05" @input="updateVolume" />
       </label>
-      <button type="button" :disabled="isProcessing" class="rounded-xl bg-violet-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" @click="trimAndUpload">
+      <button type="button" :disabled="isProcessing" class="button button-primary" @click="trimAndUpload">
         {{ isProcessing ? 'Загрузка…' : 'Обрезать и сохранить' }}
       </button>
     </div>
 
-    <p v-if="errorMessage" role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+    <p v-if="errorMessage" role="alert" class="notice notice-error mt-4">
       {{ errorMessage }}
     </p>
   </section>
