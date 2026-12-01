@@ -11,6 +11,7 @@ vi.mock('../lib/api', () => ({ api: { post: vi.fn() } }))
 let app: App
 let container: HTMLDivElement
 const audio = ref<Blob | null>(null)
+const started = vi.fn()
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -25,7 +26,7 @@ beforeEach(() => {
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   container = document.createElement('div')
   document.body.appendChild(container)
-  app = createApp({ setup: () => () => h(AudioPlayer, { savedPath: 'quiz-audio/saved.wav', audio: audio.value }) })
+  app = createApp({ setup: () => () => h(AudioPlayer, { savedPath: 'quiz-audio/saved.wav', audio: audio.value, onStarted: started }) })
   app.use(pinia)
   app.mount(container)
 })
@@ -43,8 +44,12 @@ describe('audio player', () => {
     const play = container.querySelector<HTMLButtonElement>('button')!
     play.click()
     await vi.waitFor(() => expect(container.textContent).toContain('Попробуйте ещё раз'))
+    expect(started).not.toHaveBeenCalled()
     play.click()
     await vi.waitFor(() => expect(api.post).toHaveBeenCalledTimes(2))
+    expect(started).not.toHaveBeenCalled()
+    container.querySelector('audio')!.dispatchEvent(new Event('play'))
+    expect(started).toHaveBeenCalledOnce()
   })
 
   it('plays the local replacement without requesting a server URL and releases it', async () => {
@@ -61,6 +66,12 @@ describe('audio player', () => {
   it('applies shared volume to the result player immediately', async () => {
     const player = container.querySelector<HTMLAudioElement>('audio')!
     useSoundStore().setVolume(0.25)
+    await nextTick()
+    expect(player.volume).toBe(0.25)
+    useSoundStore().toggleMute()
+    await nextTick()
+    expect(player.volume).toBe(0)
+    useSoundStore().toggleMute()
     await nextTick()
     expect(player.volume).toBe(0.25)
   })

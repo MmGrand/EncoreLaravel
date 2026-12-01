@@ -66,6 +66,11 @@ async function selectOption(index: number): Promise<void> {
   await nextTick()
 }
 
+async function startAudio(): Promise<void> {
+  button('Воспроизвести трек').click()
+  await nextTick()
+}
+
 async function mount(waitForLoaded = true): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
@@ -100,6 +105,32 @@ afterEach(() => {
 })
 
 describe('quiz player', () => {
+  it('only enables answers after playback starts, and locks them again for each new question', async () => {
+    vi.mocked(api.post).mockResolvedValue({ data: { correct_option_id: 101 } })
+    await mount()
+    const option = container.querySelector<HTMLInputElement>('input[type="radio"]')!
+    expect(option.disabled).toBe(true)
+    expect(container.textContent).toContain('Включите аудио, чтобы выбрать ответ')
+    option.click()
+    option.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(api.post).not.toHaveBeenCalled()
+    expect(container.querySelector('.play-option-disabled')).not.toBeNull()
+
+    await startAudio()
+    expect(option.disabled).toBe(false)
+    expect(container.querySelector('.play-option-disabled')).toBeNull()
+    await selectOption(0)
+    await vi.waitFor(() => expect(container.textContent).toContain('Следующий трек'))
+    expect(container.querySelectorAll('.play-option-disabled')).toHaveLength(2)
+    expect(container.querySelector('.play-options-answered')).not.toBeNull()
+    expect(container.querySelector('.play-option-selected.play-option-correct')).not.toBeNull()
+    button('Следующий трек').click()
+    await nextTick()
+    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(true)
+    expect(container.textContent).toContain('Включите аудио, чтобы выбрать ответ')
+  })
+
   it('marks correct and incorrect choices and waits before submitting the final answer', async () => {
     vi.mocked(api.post).mockImplementation(async (url) => {
       if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
@@ -118,6 +149,7 @@ describe('quiz player', () => {
     await mount()
 
     expect(api.get).toHaveBeenCalledWith('/quizzes/9/play')
+    await startAudio()
     await selectOption(0)
     expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(true)
     await vi.waitFor(() => expect(container.querySelector('.play-option-correct')?.textContent).toContain('Да'))
@@ -129,6 +161,7 @@ describe('quiz player', () => {
     expect(container.textContent).toContain('Второй вопрос')
     expect(container.textContent).not.toContain('Правильный ответ:')
 
+    await startAudio()
     await selectOption(1)
     await vi.waitFor(() => expect(container.querySelector('.play-option-incorrect')?.textContent).toContain('Неверно'))
     expect(container.querySelector('.play-option-correct')?.textContent).toContain('Верно')
@@ -151,10 +184,12 @@ describe('quiz player', () => {
     })
     await mount()
 
+    await startAudio()
     await selectOption(0)
     await vi.waitFor(() => expect(container.textContent).toContain('Следующий трек'))
     button('Следующий трек').click()
     await nextTick()
+    await startAudio()
     await selectOption(1)
     await vi.waitFor(() => expect(container.textContent).toContain('Посмотреть результат'))
     button('Посмотреть результат').click()
@@ -198,6 +233,8 @@ describe('quiz player', () => {
     expect(container.textContent).toContain('Первый вопрос')
     expect(container.textContent).toContain('Правильный ответ: Да')
     expect(container.querySelector('.play-option-correct')?.textContent).toContain('Да')
+    expect(container.querySelectorAll<HTMLInputElement>('input[type="radio"]:disabled')).toHaveLength(2)
+    expect(container.querySelector('.play-options-answered')).not.toBeNull()
     expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { option_id: null })
     button('Следующий трек').click()
     await nextTick()
@@ -224,6 +261,7 @@ describe('quiz player', () => {
     vi.mocked(api.post).mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ data: { correct_option_id: 101 } })
     await mount()
+    await startAudio()
     await selectOption(1)
     await vi.waitFor(() => expect(container.textContent).toContain('Не удалось получить правильный ответ'))
 

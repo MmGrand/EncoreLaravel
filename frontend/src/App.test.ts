@@ -2,13 +2,14 @@
 import { createApp, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import App from './App.vue'
 import { useAuthStore } from './stores/auth'
 import { useSoundStore } from './stores/sound'
 
 describe('app navigation', () => {
   it('switches between guest and authenticated links', async () => {
+    localStorage.clear()
     const pinia = createPinia()
     setActivePinia(pinia)
     const router = createRouter({
@@ -31,18 +32,64 @@ describe('app navigation', () => {
 
     expect(container.querySelector('nav')?.textContent).toContain('Регистрация')
     expect(container.querySelector('.shell-header .volume-control')).toBeNull()
-    const volumeButton = container.querySelector<HTMLButtonElement>('.volume-button')
+    const volumeButton = container.querySelector<HTMLButtonElement>('[aria-label="Выключить звук"]')
+    const volumeControl = container.querySelector('.volume-control')!
     const volumeInput = container.querySelector<HTMLInputElement>('.volume-panel input')
     expect(volumeButton).not.toBeNull()
+    expect(volumeControl.querySelectorAll('button')).toHaveLength(1)
     expect(volumeInput).not.toBeNull()
-    volumeButton?.click()
-    await nextTick()
-    expect(volumeButton?.getAttribute('aria-expanded')).toBe('true')
     if (volumeInput) {
       volumeInput.value = '0.5'
       volumeInput.dispatchEvent(new Event('input'))
     }
     expect(useSoundStore().volume).toBe(0.5)
+    volumeControl.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'mouse' }))
+    volumeButton?.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'mouse', bubbles: true }))
+    volumeButton?.click()
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(true)
+    expect(useSoundStore().volume).toBe(0)
+    expect(volumeButton?.getAttribute('aria-label')).toBe('Включить звук')
+    expect(volumeButton?.querySelectorAll('path')).toHaveLength(2)
+    volumeButton?.click()
+    await nextTick()
+    expect(useSoundStore().volume).toBe(0.5)
+    expect(volumeButton?.getAttribute('aria-label')).toBe('Выключить звук')
+    expect(volumeButton?.querySelectorAll('path')).toHaveLength(3)
+    volumeControl.dispatchEvent(new PointerEvent('pointerleave', { pointerType: 'mouse' }))
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(false)
+    volumeControl.dispatchEvent(new PointerEvent('pointerenter', { pointerType: 'touch' }))
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(false)
+    volumeButton?.focus()
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(true)
+    volumeInput?.focus()
+    volumeInput?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(false)
+    expect(document.activeElement).toBe(volumeButton)
+
+    vi.useFakeTimers()
+    volumeButton?.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))
+    vi.advanceTimersByTime(600)
+    volumeButton?.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }))
+    volumeButton?.click()
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(true)
+    expect(useSoundStore().volume).toBe(0.5)
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))
+    await nextTick()
+    expect(volumeControl.classList.contains('is-open')).toBe(false)
+    volumeButton?.dispatchEvent(new PointerEvent('pointerdown', { pointerType: 'touch', bubbles: true }))
+    vi.advanceTimersByTime(100)
+    volumeButton?.dispatchEvent(new PointerEvent('pointerup', { pointerType: 'touch', bubbles: true }))
+    volumeButton?.click()
+    await nextTick()
+    expect(useSoundStore().volume).toBe(0)
+    expect(volumeControl.classList.contains('is-open')).toBe(false)
+    vi.useRealTimers()
 
     useAuthStore().user = { id: 1, name: 'Тест', email: 'test@example.test' }
     await nextTick()

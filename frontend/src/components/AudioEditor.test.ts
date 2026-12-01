@@ -322,6 +322,12 @@ describe('audio preview', () => {
     useSoundStore().setVolume(0.35)
     await nextTick()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
+    useSoundStore().toggleMute()
+    await nextTick()
+    expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0)
+    useSoundStore().toggleMute()
+    await nextTick()
+    expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
 
     await chooseFile()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
