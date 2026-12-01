@@ -13,7 +13,7 @@ const mocks = vi.hoisted(() => {
   }
   const readAudioDuration = vi.fn<(file: File, signal: AbortSignal) => Promise<number>>()
   const region = {
-    id: 'selection', start: 0, end: 30,
+    id: 'selection', start: 0, end: 20,
     setOptions: vi.fn((options: { start: number; end: number }) => {
       region.start = options.start
       region.end = options.end
@@ -21,7 +21,11 @@ const mocks = vi.hoisted(() => {
   }
   const regionEvents: Record<string, (item: typeof region) => void> = {}
   const regions = {
-    addRegion: vi.fn(() => region),
+    addRegion: vi.fn((options: { start: number; end: number }) => {
+      region.start = options.start
+      region.end = options.end
+      return region
+    }),
     getRegions: vi.fn(() => [region]),
     on: vi.fn((name: string, callback: (item: typeof region) => void) => { regionEvents[name] = callback }),
   }
@@ -75,7 +79,7 @@ beforeEach(() => {
   mocks.state.currentTime = 0
   mocks.state.events = {}
   mocks.region.start = 0
-  mocks.region.end = 30
+  mocks.region.end = 20
   mocks.readAudioDuration.mockReset().mockResolvedValue(60)
   localStorage.clear()
   const pinia = createPinia()
@@ -107,6 +111,27 @@ afterEach(() => {
 })
 
 describe('audio preview', () => {
+  it('selects the first 20 seconds by default while allowing up to 30 seconds', async () => {
+    await chooseFile()
+    expect(mocks.regions.addRegion).toHaveBeenCalledWith(expect.objectContaining({
+      start: 0, end: 20, maxLength: 30,
+    }))
+    const end = container.querySelectorAll<HTMLInputElement>('.audio-time-input')[1]!
+    expect(end.value).toBe('00:20.0')
+    end.value = '00:30.0'
+    end.dispatchEvent(new Event('input', { bubbles: true }))
+    end.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(mocks.region.end).toBe(30)
+  })
+
+  it('selects the whole file when it is shorter than 20 seconds', async () => {
+    vi.spyOn(AudioContext.prototype, 'decodeAudioData').mockResolvedValue({ duration: 12 } as AudioBuffer)
+    await chooseFile()
+    expect(mocks.regions.addRegion).toHaveBeenCalledWith(expect.objectContaining({ start: 0, end: 12 }))
+    expect(container.querySelectorAll<HTMLInputElement>('.audio-time-input')[1]?.value).toBe('00:12.0')
+  })
+
   it('rejects oversized files before decoding', async () => {
     const decode = vi.spyOn(AudioContext.prototype, 'decodeAudioData')
     const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
@@ -196,7 +221,7 @@ describe('audio preview', () => {
 
     button.click()
     await nextTick()
-    expect(mocks.player.play).toHaveBeenLastCalledWith(0, 30)
+    expect(mocks.player.play).toHaveBeenLastCalledWith(0, 20)
     expect(button.getAttribute('aria-label')).toBe('Пауза')
 
     mocks.state.currentTime = 5
@@ -207,17 +232,17 @@ describe('audio preview', () => {
 
     button.click()
     await nextTick()
-    expect(mocks.player.play).toHaveBeenLastCalledWith(5, 30)
+    expect(mocks.player.play).toHaveBeenLastCalledWith(5, 20)
 
-    mocks.state.currentTime = 30
-    mocks.state.events.timeupdate?.(30)
+    mocks.state.currentTime = 20
+    mocks.state.events.timeupdate?.(20)
     await nextTick()
     expect(mocks.player.pause).toHaveBeenCalledTimes(2)
     expect(button.getAttribute('aria-label')).toBe('Прослушать фрагмент')
 
     button.click()
     await nextTick()
-    expect(mocks.player.play).toHaveBeenLastCalledWith(0, 30)
+    expect(mocks.player.play).toHaveBeenLastCalledWith(0, 20)
   })
 
   it('uses the shared volume and keeps it when selecting another file', async () => {
@@ -275,7 +300,7 @@ describe('audio preview', () => {
     fields[1]!.dispatchEvent(new Event('change', { bubbles: true }))
     await nextTick()
     expect(container.textContent).toContain('формате мм:сс.д')
-    expect(mocks.region.end).toBe(30)
+    expect(mocks.region.end).toBe(20)
     fields[1]!.value = '00:20.125'
     fields[1]!.dispatchEvent(new Event('input', { bubbles: true }))
     fields[1]!.dispatchEvent(new Event('change', { bubbles: true }))

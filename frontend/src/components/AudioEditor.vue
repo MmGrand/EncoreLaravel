@@ -12,6 +12,8 @@ import {
 } from '../lib/audio'
 import { useSoundStore } from '../stores/sound'
 
+const DEFAULT_FRAGMENT_DURATION_SECONDS = 20
+
 const emit = defineEmits<{
   prepared: [audio: Blob]
   processing: [active: boolean]
@@ -135,7 +137,7 @@ async function onFileChange(event: Event): Promise<void> {
     await wavesurfer.load(objectUrl)
     if (disposed) return
 
-    const end = Math.min(selectedBuffer.duration, MAX_FRAGMENT_DURATION_SECONDS)
+    const end = Math.min(selectedBuffer.duration, DEFAULT_FRAGMENT_DURATION_SECONDS)
     const region = regions.addRegion({
       start: 0,
       end,
