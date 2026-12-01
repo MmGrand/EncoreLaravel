@@ -5,6 +5,7 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it } from 'vitest'
 import App from './App.vue'
 import { useAuthStore } from './stores/auth'
+import { useSoundStore } from './stores/sound'
 
 describe('app navigation', () => {
   it('switches between guest and authenticated links', async () => {
@@ -29,6 +30,20 @@ describe('app navigation', () => {
     app.mount(container)
 
     expect(container.querySelector('nav')?.textContent).toContain('Регистрация')
+    expect(container.querySelector('.shell-header .volume-control')).toBeNull()
+    const volumeButton = container.querySelector<HTMLButtonElement>('.volume-button')
+    const volumeInput = container.querySelector<HTMLInputElement>('.volume-panel input')
+    expect(volumeButton).not.toBeNull()
+    expect(volumeInput).not.toBeNull()
+    volumeButton?.click()
+    await nextTick()
+    expect(volumeButton?.getAttribute('aria-expanded')).toBe('true')
+    if (volumeInput) {
+      volumeInput.value = '0.5'
+      volumeInput.dispatchEvent(new Event('input'))
+    }
+    expect(useSoundStore().volume).toBe(0.5)
+
     useAuthStore().user = { id: 1, name: 'Тест', email: 'test@example.test' }
     await nextTick()
     expect(container.querySelector('nav')?.textContent).toContain('Мои квизы')
