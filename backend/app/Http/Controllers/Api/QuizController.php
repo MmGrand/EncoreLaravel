@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\QuizAttemptRequest;
+use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Http\Requests\QuizRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
@@ -23,6 +24,23 @@ class QuizController extends Controller
         Gate::authorize('view', $quiz);
 
         return new QuizPlayResource($quiz);
+    }
+
+    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        Gate::authorize('view', $quiz);
+        $question = $quiz->questions()->findOrFail($questionId);
+        $optionId = $request->validated()['option_id'];
+        if ($optionId !== null && ! $question->options()->whereKey($optionId)->exists()) {
+            throw ValidationException::withMessages([
+                'option_id' => 'Вариант ответа не принадлежит вопросу.',
+            ]);
+        }
+
+        $correctOption = $question->options()->where('is_correct', true)->firstOrFail();
+
+        return response()->json(['correct_option_id' => $correctOption->id]);
     }
 
     public function attempt(QuizAttemptRequest $request, int $id): JsonResponse
@@ -51,9 +69,11 @@ class QuizController extends Controller
 
         foreach ($quiz->questions as $question) {
             $answer = $answersByQuestion->get($question->id);
-            $chosenOption = $question->options->firstWhere('id', (int) $answer['option_id']);
+            $chosenOption = $answer['option_id'] === null
+                ? null
+                : $question->options->firstWhere('id', (int) $answer['option_id']);
 
-            if ($chosenOption === null) {
+            if ($answer['option_id'] !== null && $chosenOption === null) {
                 $answerIndex = array_search($question->id, $providedQuestionIds, true);
                 throw ValidationException::withMessages([
                     "answers.{$answerIndex}.option_id" => 'Вариант ответа не принадлежит вопросу.',
@@ -61,7 +81,7 @@ class QuizController extends Controller
             }
 
             $correctOption = $question->options->firstWhere('is_correct', true);
-            $isCorrect = $chosenOption->is_correct;
+            $isCorrect = $chosenOption?->is_correct ?? false;
             if ($isCorrect) {
                 $score++;
             }
@@ -69,7 +89,7 @@ class QuizController extends Controller
             $details[] = [
                 'question_id' => $question->id,
                 'correct_option_id' => $correctOption->id,
-                'chosen_option_id' => $chosenOption->id,
+                'chosen_option_id' => $chosenOption?->id,
                 'is_correct' => $isCorrect,
             ];
         }

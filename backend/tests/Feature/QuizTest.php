@@ -161,6 +161,29 @@ class QuizTest extends TestCase
         $this->actingAs($other)->getJson('/api/quizzes/'.$quiz['id'].'/play')->assertNotFound();
     }
 
+    public function test_answer_reveals_only_the_requested_owned_question(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $this->upload($owner, 'audio/timeout.wav');
+        $this->upload($owner, 'audio/timeout-other.wav');
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/timeout.wav'))->assertCreated()->json('data');
+        $otherQuiz = $this->postJson('/api/quizzes', $this->payload('audio/timeout-other.wav'))->assertCreated()->json('data');
+        $question = $quiz['questions'][0];
+        $url = '/api/quizzes/'.$quiz['id'].'/questions/'.$question['id'].'/answer';
+
+        $this->postJson($url, ['option_id' => $question['options'][1]['id']])->assertOk()
+            ->assertExactJson(['correct_option_id' => $question['options'][0]['id']]);
+        $this->postJson($url, ['option_id' => null])->assertOk()
+            ->assertExactJson(['correct_option_id' => $question['options'][0]['id']]);
+        $this->postJson($url, [])->assertUnprocessable()->assertJsonValidationErrors('option_id');
+        $this->postJson($url, ['option_id' => $otherQuiz['questions'][0]['options'][0]['id']])
+            ->assertUnprocessable()->assertJsonValidationErrors('option_id');
+        $this->postJson('/api/quizzes/'.$quiz['id'].'/questions/'.$otherQuiz['questions'][0]['id'].'/answer', ['option_id' => null])->assertNotFound();
+        $this->actingAs($other)->postJson($url, ['option_id' => null])->assertNotFound();
+    }
+
     public function test_attempt_requires_exact_answers_and_calculates_score_on_the_server(): void
     {
         $this->audioDisk();
@@ -199,6 +222,16 @@ class QuizTest extends TestCase
                 ['question_id' => $second['id'], 'option_id' => $first['options'][0]['id']],
             ],
         ])->assertUnprocessable();
+
+        $this->postJson('/api/quizzes/'.$quiz['id'].'/attempts', [
+            'answers' => [
+                $answers[0],
+                ['question_id' => $second['id'], 'option_id' => null],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('score', 1)
+            ->assertJsonPath('details.1.chosen_option_id', null)
+            ->assertJsonPath('details.1.is_correct', false);
 
         $this->postJson('/api/quizzes/'.$quiz['id'].'/attempts', ['answers' => $answers])
             ->assertOk()
@@ -273,6 +306,7 @@ class QuizTest extends TestCase
         $this->deleteJson('/api/quizzes/1')->assertUnauthorized();
         $this->getJson('/api/quizzes/1/play')->assertUnauthorized();
         $this->postJson('/api/quizzes/1/attempts', ['answers' => []])->assertUnauthorized();
+        $this->postJson('/api/quizzes/1/questions/1/answer', ['option_id' => null])->assertUnauthorized();
     }
 
     public function test_requires_valid_question_and_option_counts(): void

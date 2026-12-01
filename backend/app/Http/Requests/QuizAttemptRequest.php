@@ -20,7 +20,7 @@ class QuizAttemptRequest extends FormRequest
             'answers' => ['required', 'array', 'list', 'min:1'],
             'answers.*' => ['required', 'array:question_id,option_id'],
             'answers.*.question_id' => ['required', 'integer', 'min:1', 'distinct'],
-            'answers.*.option_id' => ['required', 'integer', 'min:1'],
+            'answers.*.option_id' => ['present', 'nullable', 'integer', 'min:1'],
         ];
     }
 }

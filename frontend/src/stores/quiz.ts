@@ -48,13 +48,13 @@ export interface QuizForPlay extends QuizSummary {
 
 export interface QuizAttemptAnswer {
   question_id: number
-  option_id: number
+  option_id: number | null
 }
 
 export interface QuizAttemptDetail {
   question_id: number
   correct_option_id: number
-  chosen_option_id: number
+  chosen_option_id: number | null
   is_correct: boolean
 }
 
@@ -95,6 +95,13 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data
   }
 
+  async function checkAnswer(id: number, questionId: number, optionId: number | null): Promise<number> {
+    const response = await api.post<{ correct_option_id: number }>(
+      `/quizzes/${id}/questions/${questionId}/answer`, { option_id: optionId },
+    )
+    return response.data.correct_option_id
+  }
+
   async function save(input: QuizInput, id?: number): Promise<Quiz> {
     const response = id
       ? await api.put<{ data: Quiz }>(`/quizzes/${id}`, input)
@@ -109,5 +116,5 @@ export const useQuizStore = defineStore('quiz', () => {
     if (current.value?.id === id) current.value = null
   }
 
-  return { quizzes, current, loadList, load, loadForPlay, submitAttempt, save, remove }
+  return { quizzes, current, loadList, load, loadForPlay, submitAttempt, checkAnswer, save, remove }
 })
