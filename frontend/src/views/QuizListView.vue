@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { useConfirm } from '../lib/confirm'
 import { useQuizStore } from '../stores/quiz'
 
 const store = useQuizStore()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
 const error = ref('')
+const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
 
 onMounted(async () => {
   try {
@@ -18,7 +21,7 @@ onMounted(async () => {
 })
 
 async function remove(id: number): Promise<void> {
-  if (!window.confirm('Удалить квиз и все его вопросы?')) return
+  if (!await requestConfirmation('Удалить квиз и все его вопросы?')) return
   deleting.value = id
   error.value = ''
   try {
@@ -33,6 +36,7 @@ async function remove(id: number): Promise<void> {
 
 <template>
   <section class="page-stack">
+    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div class="page-heading">
       <div>
         <p class="eyebrow">Ваша коллекция</p>

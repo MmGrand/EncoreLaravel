@@ -2,6 +2,8 @@
 import { ref } from 'vue'
 import AudioEditor from './AudioEditor.vue'
 import AudioPlayer from './AudioPlayer.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
+import { useConfirm } from '../lib/confirm'
 import type { QuizQuestion } from '../stores/quiz'
 
 const props = defineProps<{
@@ -19,14 +21,15 @@ const emit = defineEmits<{
 
 const replacing = ref(!props.question.audio_path && !props.audio)
 const editingDirty = ref(false)
+const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
 
 function setDirty(value: boolean): void {
   editingDirty.value = value
   emit('dirty', value)
 }
 
-function closeEditor(): void {
-  if (editingDirty.value && !window.confirm('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+async function closeEditor(): Promise<void> {
+  if (editingDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
   replacing.value = false
 }
 
@@ -50,6 +53,7 @@ function moveOption(index: number, direction: -1 | 1): void {
 
 <template>
   <article class="panel space-y-5">
+    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="section-title">Вопрос {{ number }}</h2>
     </div>

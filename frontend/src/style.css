@@ -76,6 +76,19 @@ fieldset { min-width: 0; }
 textarea.input { min-height: 6rem; resize: vertical; }
 .input:focus { border-color: var(--accent); }
 input[type="radio"], input[type="range"] { accent-color: var(--accent); }
+.field-error { color: var(--danger); font-size: .8rem; font-weight: 500; }
+.input[aria-invalid="true"] { border-color: var(--danger); }
+.option-row input[type="radio"] { appearance: none; flex: 0 0 auto; width: 1.25rem; height: 1.25rem; border: 1px solid var(--border); border-radius: 50%; background: var(--surface-input); }
+.option-row input[type="radio"]:checked { border: .35rem solid var(--accent); }
+input[type="range"] { appearance: none; min-height: 1.5rem; background: transparent; cursor: pointer; }
+input[type="range"]:disabled { cursor: not-allowed; opacity: .5; }
+input[type="range"]::-webkit-slider-runnable-track { height: .4rem; border-radius: 999px; background: var(--border); }
+input[type="range"]::-moz-range-track { height: .4rem; border-radius: 999px; background: var(--border); }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 1rem; height: 1rem; margin-top: -.3rem; border: 0; border-radius: 50%; background: var(--accent); }
+input[type="range"]::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; border-radius: 50%; background: var(--accent); }
+.confirm-dialog { width: min(100% - 2rem, 30rem); max-height: calc(100% - 2rem); overflow: auto; margin: auto; padding: 1.5rem; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text); box-shadow: 0 1rem 3rem #0009; }
+.confirm-dialog::backdrop { background: #000a; }
+.confirm-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .75rem; margin-top: 1.5rem; }
 .notice { border: 1px solid var(--border); border-radius: .8rem; background: var(--surface-raised); padding: .85rem 1rem; font-size: .875rem; }
 .notice-error { border-color: #78414d; color: var(--danger); }
 .notice-success { border-color: #426d58; color: var(--success); }
@@ -125,4 +138,7 @@ input[type="radio"], input[type="range"] { accent-color: var(--accent); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; animation-duration: .01ms !important; }
+}
+@media (forced-colors: active) {
+  .option-row input[type="radio"], input[type="range"] { appearance: auto; }
 }

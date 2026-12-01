@@ -2,6 +2,8 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin from 'wavesurfer.js/plugins/regions'
+import ConfirmDialog from './ConfirmDialog.vue'
+import { useConfirm } from '../lib/confirm'
 import {
   audioBufferToWav,
   FRAGMENT_DURATION_SECONDS,
@@ -27,6 +29,7 @@ const sound = useSoundStore()
 const startText = ref('00:00.0')
 const endText = ref('00:00.0')
 const rangeError = ref('')
+const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
 let wavesurfer: WaveSurfer | null = null
 let regions: ReturnType<typeof RegionsPlugin.create> | null = null
 let regionId: string | null = null
@@ -62,11 +65,9 @@ async function onFileChange(event: Event): Promise<void> {
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
-  if (isReady.value && !window.confirm('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) {
-    input.value = ''
-    return
-  }
   input.value = ''
+  if (isReady.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (disposed) return
 
   errorMessage.value = ''
   cleanupPlayer()
@@ -290,6 +291,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="panel-raised">
+    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h3 class="section-title">Аудиофрагмент</h3>

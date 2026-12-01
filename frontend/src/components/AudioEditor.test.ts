@@ -89,7 +89,6 @@ beforeEach(() => {
   localStorage.clear()
   const pinia = createPinia()
   setActivePinia(pinia)
-  vi.stubGlobal('confirm', vi.fn(() => true))
   vi.stubGlobal('AudioContext', class {
     decodeAudioData(): Promise<{ duration: number }> {
       return Promise.resolve({ duration: 60 })
@@ -116,6 +115,26 @@ afterEach(() => {
 })
 
 describe('audio preview', () => {
+  it('keeps the existing selection when replacing the file is cancelled', async () => {
+    await chooseFile()
+    selectFile()
+    await nextTick()
+    expect(document.querySelector('dialog')?.textContent).toContain('выделение аудио будет потеряно')
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await nextTick()
+    expect(mocks.player.destroy).not.toHaveBeenCalled()
+    expect(mocks.readAudioDuration).toHaveBeenCalledTimes(1)
+    expect(container.querySelector('button[aria-label="Прослушать фрагмент"]')).not.toBeNull()
+  })
+
+  it('loads the replacement only after confirmation', async () => {
+    await chooseFile()
+    selectFile()
+    await nextTick()
+    document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
+    await vi.waitFor(() => expect(mocks.readAudioDuration).toHaveBeenCalledTimes(2))
+    expect(mocks.player.destroy).toHaveBeenCalled()
+  })
   it('selects a fixed 20-second region that can be moved but not resized', async () => {
     await chooseFile()
     expect(mocks.regions.addRegion).toHaveBeenCalledWith(expect.objectContaining({

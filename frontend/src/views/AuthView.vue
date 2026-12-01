@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
@@ -16,11 +16,15 @@ const password = ref('')
 const passwordConfirmation = ref('')
 const errorMessage = ref('')
 const isSubmitting = ref(false)
+const form = ref<HTMLFormElement | null>(null)
+type FieldName = 'name' | 'email' | 'password' | 'passwordConfirmation'
+const fieldErrors = ref<Partial<Record<FieldName, string>>>({})
 
 const isRegistering = computed(() => props.mode === 'register')
 
 watch(() => props.mode, () => {
   errorMessage.value = ''
+  fieldErrors.value = {}
 })
 
 function getErrorMessage(error: unknown): string {
@@ -40,6 +44,25 @@ function getErrorMessage(error: unknown): string {
 
 async function submit(): Promise<void> {
   errorMessage.value = ''
+  const errors: Partial<Record<FieldName, string>> = {}
+  if (isRegistering.value && !name.value.trim()) errors.name = 'Укажите имя.'
+  else if (isRegistering.value && name.value.length > 255) errors.name = 'Имя не должно превышать 255 символов.'
+  const emailInput = form.value?.elements.namedItem('email')
+  if (!email.value) errors.email = 'Укажите электронную почту.'
+  else if (emailInput instanceof HTMLInputElement && emailInput.validity.typeMismatch) errors.email = 'Укажите корректную электронную почту.'
+  if (!password.value) errors.password = 'Укажите пароль.'
+  else if (isRegistering.value && password.value.length < 8) errors.password = 'Пароль должен содержать не менее 8 символов.'
+  if (isRegistering.value && !passwordConfirmation.value) errors.passwordConfirmation = 'Повторите пароль.'
+  else if (isRegistering.value && passwordConfirmation.value.length < 8) errors.passwordConfirmation = 'Пароль должен содержать не менее 8 символов.'
+  else if (isRegistering.value && passwordConfirmation.value !== password.value) errors.passwordConfirmation = 'Пароли не совпадают.'
+  fieldErrors.value = errors
+  const firstError = Object.keys(errors)[0]
+  if (firstError) {
+    await nextTick()
+    const field = form.value?.elements.namedItem(firstError)
+    if (field instanceof HTMLElement) field.focus()
+    return
+  }
   isSubmitting.value = true
 
   try {
@@ -84,26 +107,34 @@ async function submit(): Promise<void> {
           {{ isRegistering ? 'Начните собирать свои музыкальные квизы.' : 'Ваши квизы уже ждут вас.' }}
         </p>
 
-        <form class="mt-8 space-y-5" @submit.prevent="submit">
+        <form ref="form" class="mt-8 space-y-5" novalidate @submit.prevent="submit">
           <label v-if="isRegistering" class="field">
             <span>Имя</span>
-            <input v-model.trim="name" autocomplete="name" required maxlength="255" class="input" />
+            <input v-model.trim="name" name="name" autocomplete="name" required maxlength="255" class="input"
+              :aria-invalid="!!fieldErrors.name" :aria-describedby="fieldErrors.name ? 'name-error' : undefined" @input="delete fieldErrors.name" />
+            <span v-if="fieldErrors.name" id="name-error" class="field-error" role="alert">{{ fieldErrors.name }}</span>
           </label>
 
           <label class="field">
             <span>Электронная почта</span>
-            <input v-model.trim="email" type="email" autocomplete="email" required class="input" />
+            <input v-model.trim="email" name="email" type="email" autocomplete="email" required class="input"
+              :aria-invalid="!!fieldErrors.email" :aria-describedby="fieldErrors.email ? 'email-error' : undefined" @input="delete fieldErrors.email" />
+            <span v-if="fieldErrors.email" id="email-error" class="field-error" role="alert">{{ fieldErrors.email }}</span>
           </label>
 
           <label class="field">
             <span>Пароль</span>
-            <input v-model="password" type="password" :autocomplete="isRegistering ? 'new-password' : 'current-password'" :minlength="isRegistering ? 8 : 1" required class="input" />
-            <span v-if="isRegistering" class="muted text-xs">Не менее 8 символов.</span>
+            <input v-model="password" name="password" type="password" :autocomplete="isRegistering ? 'new-password' : 'current-password'" :minlength="isRegistering ? 8 : 1" required class="input"
+              :aria-invalid="!!fieldErrors.password" :aria-describedby="fieldErrors.password ? 'password-error' : isRegistering ? 'password-hint' : undefined" @input="delete fieldErrors.password" />
+            <span v-if="isRegistering" id="password-hint" class="muted text-xs">Не менее 8 символов.</span>
+            <span v-if="fieldErrors.password" id="password-error" class="field-error" role="alert">{{ fieldErrors.password }}</span>
           </label>
 
           <label v-if="isRegistering" class="field">
             <span>Повторите пароль</span>
-            <input v-model="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" required class="input" />
+            <input v-model="passwordConfirmation" name="passwordConfirmation" type="password" autocomplete="new-password" minlength="8" required class="input"
+              :aria-invalid="!!fieldErrors.passwordConfirmation" :aria-describedby="fieldErrors.passwordConfirmation ? 'password-confirmation-error' : undefined" @input="delete fieldErrors.passwordConfirmation" />
+            <span v-if="fieldErrors.passwordConfirmation" id="password-confirmation-error" class="field-error" role="alert">{{ fieldErrors.passwordConfirmation }}</span>
           </label>
 
           <p v-if="errorMessage" role="alert" class="notice notice-error">
