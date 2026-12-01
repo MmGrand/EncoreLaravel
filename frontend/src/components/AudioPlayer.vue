@@ -4,6 +4,9 @@ import { api } from '../lib/api'
 import { useSoundStore } from '../stores/sound'
 
 const props = defineProps<{ savedPath: string; audio: Blob | null }>()
+const emit = defineEmits<{
+  started: []
+}>()
 const sound = useSoundStore()
 const element = ref<HTMLAudioElement | null>(null)
 const loading = ref(false)
@@ -98,7 +101,7 @@ function formatTime(seconds: number): string {
 
 <template>
   <div class="audio-player">
-    <audio ref="element" preload="metadata" @play="playing = true" @pause="playing = false" @ended="playing = false"
+    <audio ref="element" preload="metadata" @play="playing = true; emit('started')" @pause="playing = false" @ended="playing = false"
       @timeupdate="updateTime" @loadedmetadata="updateTime" @error="mediaError" />
     <button type="button" class="button button-primary icon-button" :disabled="loading"
       :aria-label="playing ? 'Пауза' : 'Воспроизвести аудио'" @click="toggle">

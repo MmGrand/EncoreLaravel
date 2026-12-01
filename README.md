@@ -53,6 +53,9 @@ CI запускает backend-тесты с отдельной базой Postgr
 ## API
 
 - `POST /api/register`, `POST /api/login`, `POST /api/logout`, `GET /api/user`
+- `GET /api/quizzes`, `POST /api/quizzes`, `GET|PUT|DELETE /api/quizzes/{id}`
+- `GET /api/quizzes/{id}/play`, `POST /api/quizzes/{id}/attempts`
+- `POST /api/quizzes/{id}/questions/{questionId}/answer` — проверка ответа или таймаута
 - `POST /api/audio/upload-url`, `POST /api/audio/playback-url`
 
 Frontend и API в production должны находиться на одном сайте, использовать HTTPS и корректные настройки Sanctum и CORS.

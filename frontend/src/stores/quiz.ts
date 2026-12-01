@@ -27,6 +27,43 @@ export interface Quiz extends QuizSummary {
   questions: QuizQuestion[]
 }
 
+export interface QuizPlayOption {
+  id: number
+  text: string
+  position: number
+}
+
+export interface QuizPlayQuestion {
+  id: number
+  text: string
+  audio_path: string
+  audio_duration_ms: number
+  position: number
+  options: QuizPlayOption[]
+}
+
+export interface QuizForPlay extends QuizSummary {
+  questions: QuizPlayQuestion[]
+}
+
+export interface QuizAttemptAnswer {
+  question_id: number
+  option_id: number | null
+}
+
+export interface QuizAttemptDetail {
+  question_id: number
+  correct_option_id: number
+  chosen_option_id: number | null
+  is_correct: boolean
+}
+
+export interface QuizAttemptResult {
+  score: number
+  total: number
+  details: QuizAttemptDetail[]
+}
+
 export interface QuizInput {
   title: string
   description: string | null
@@ -48,6 +85,23 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data.data
   }
 
+  async function loadForPlay(id: number): Promise<QuizForPlay> {
+    const response = await api.get<{ data: QuizForPlay }>(`/quizzes/${id}/play`)
+    return response.data.data
+  }
+
+  async function submitAttempt(id: number, answers: QuizAttemptAnswer[]): Promise<QuizAttemptResult> {
+    const response = await api.post<QuizAttemptResult>(`/quizzes/${id}/attempts`, { answers })
+    return response.data
+  }
+
+  async function checkAnswer(id: number, questionId: number, optionId: number | null): Promise<number> {
+    const response = await api.post<{ correct_option_id: number }>(
+      `/quizzes/${id}/questions/${questionId}/answer`, { option_id: optionId },
+    )
+    return response.data.correct_option_id
+  }
+
   async function save(input: QuizInput, id?: number): Promise<Quiz> {
     const response = id
       ? await api.put<{ data: Quiz }>(`/quizzes/${id}`, input)
@@ -62,5 +116,5 @@ export const useQuizStore = defineStore('quiz', () => {
     if (current.value?.id === id) current.value = null
   }
 
-  return { quizzes, current, loadList, load, save, remove }
+  return { quizzes, current, loadList, load, loadForPlay, submitAttempt, checkAnswer, save, remove }
 })

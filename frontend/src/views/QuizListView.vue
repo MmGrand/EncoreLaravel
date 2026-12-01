@@ -56,6 +56,7 @@ async function remove(id: number): Promise<void> {
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
         </div>
         <div class="quiz-card-actions">
+          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id } }" class="text-link">Пройти</RouterLink>
           <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id } }" class="text-link">Редактировать</RouterLink>
           <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
         </div>

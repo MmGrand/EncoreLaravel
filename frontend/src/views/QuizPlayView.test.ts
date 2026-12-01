@@ -1,0 +1,238 @@
+// @vitest-environment happy-dom
+import { createApp, nextTick, type App } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../lib/api'
+import QuizPlayView from './QuizPlayView.vue'
+
+vi.mock('../lib/api', () => ({
+  api: { get: vi.fn(), post: vi.fn() },
+}))
+vi.mock('../components/AudioPlayer.vue', async () => {
+  const { defineComponent, h } = await import('vue')
+  return {
+    default: defineComponent({
+      props: ['savedPath'],
+      emits: ['started'],
+      setup(props, { emit }) {
+        return () => h('button', {
+          type: 'button',
+          'data-audio-path': props.savedPath,
+          onClick: () => emit('started'),
+        }, 'Воспроизвести трек')
+      },
+    }),
+  }
+})
+
+let app: App
+let container: HTMLDivElement
+
+const quiz = {
+  id: 9,
+  title: 'Музыка',
+  description: null,
+  questions: [
+    {
+      id: 11,
+      text: 'Первый вопрос',
+      audio_path: 'quiz-audio/first.wav',
+      audio_duration_ms: 1000,
+      position: 0,
+      options: [{ id: 101, text: 'Да', position: 0 }, { id: 102, text: 'Нет', position: 1 }],
+    },
+    {
+      id: 12,
+      text: 'Второй вопрос',
+      audio_path: 'quiz-audio/second.wav',
+      audio_duration_ms: 1000,
+      position: 1,
+      options: [{ id: 201, text: 'Верно', position: 0 }, { id: 202, text: 'Неверно', position: 1 }],
+    },
+  ],
+}
+
+function button(text: string): HTMLButtonElement {
+  const found = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim().startsWith(text))
+  if (!found) throw new Error(`Кнопка не найдена: ${text}`)
+  return found
+}
+
+async function selectOption(index: number): Promise<void> {
+  const option = container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[index]
+  if (!option) throw new Error(`Вариант ${index + 1} не найден`)
+  option.click()
+  await nextTick()
+}
+
+async function mount(waitForLoaded = true): Promise<void> {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
+      { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
+    ],
+  })
+  await router.push('/quizzes/9/play')
+  await router.isReady()
+  container = document.createElement('div')
+  document.body.appendChild(container)
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  app = createApp({ template: '<RouterView />' })
+  app.use(pinia)
+  app.use(router)
+  app.mount(container)
+  if (waitForLoaded) await vi.waitFor(() => expect(container.textContent).toContain('Первый вопрос'))
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(api.get).mockResolvedValue({ data: { data: quiz } })
+})
+
+afterEach(() => {
+  app?.unmount()
+  container?.remove()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+describe('quiz player', () => {
+  it('marks correct and incorrect choices and waits before submitting the final answer', async () => {
+    vi.mocked(api.post).mockImplementation(async (url) => {
+      if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
+      if (url === '/quizzes/9/questions/12/answer') return { data: { correct_option_id: 201 } }
+      return {
+        data: {
+          score: 1,
+          total: 2,
+          details: [
+            { question_id: 11, correct_option_id: 101, chosen_option_id: 101, is_correct: true },
+            { question_id: 12, correct_option_id: 201, chosen_option_id: 202, is_correct: false },
+          ],
+        },
+      }
+    })
+    await mount()
+
+    expect(api.get).toHaveBeenCalledWith('/quizzes/9/play')
+    await selectOption(0)
+    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(true)
+    await vi.waitFor(() => expect(container.querySelector('.play-option-correct')?.textContent).toContain('Да'))
+    expect(container.querySelector('.play-option-incorrect')).toBeNull()
+    expect(container.textContent).toContain('Верно!')
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { option_id: 101 })
+    button('Следующий трек').click()
+    await nextTick()
+    expect(container.textContent).toContain('Второй вопрос')
+    expect(container.textContent).not.toContain('Правильный ответ:')
+
+    await selectOption(1)
+    await vi.waitFor(() => expect(container.querySelector('.play-option-incorrect')?.textContent).toContain('Неверно'))
+    expect(container.querySelector('.play-option-correct')?.textContent).toContain('Верно')
+    expect(container.textContent).toContain('Правильный ответ: Верно')
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/12/answer', { option_id: 202 })
+    expect(api.post).not.toHaveBeenCalledWith('/quizzes/9/attempts', expect.anything())
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
+      answers: [{ question_id: 11, option_id: 101 }, { question_id: 12, option_id: 202 }],
+    }))
+    await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
+    expect(container.textContent).toContain('Правильный ответ: Верно')
+  })
+
+  it('keeps selected answers when submitting the attempt fails', async () => {
+    vi.mocked(api.post).mockImplementation(async (url) => {
+      if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
+      if (url === '/quizzes/9/questions/12/answer') return { data: { correct_option_id: 201 } }
+      throw new Error('offline')
+    })
+    await mount()
+
+    await selectOption(0)
+    await vi.waitFor(() => expect(container.textContent).toContain('Следующий трек'))
+    button('Следующий трек').click()
+    await nextTick()
+    await selectOption(1)
+    await vi.waitFor(() => expect(container.textContent).toContain('Посмотреть результат'))
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Ваши выборы сохранены'))
+
+    expect(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]?.checked).toBe(true)
+    expect(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]?.disabled).toBe(true)
+    expect(container.textContent).toContain('Повторить отправку')
+  })
+
+  it('shows the correct answer after timeout and waits for navigation', async () => {
+    vi.useFakeTimers()
+    vi.mocked(api.post).mockImplementation(async (url) => {
+      if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
+      if (url === '/quizzes/9/questions/12/answer') return { data: { correct_option_id: 201 } }
+      return {
+        data: {
+          score: 0,
+          total: 2,
+          details: [
+            { question_id: 11, correct_option_id: 101, chosen_option_id: null, is_correct: false },
+            { question_id: 12, correct_option_id: 201, chosen_option_id: null, is_correct: false },
+          ],
+        },
+      }
+    })
+    await mount(false)
+    await vi.advanceTimersByTimeAsync(0)
+    await nextTick()
+    expect(container.textContent).toContain('Первый вопрос')
+
+    const timer = container.querySelector('[role="timer"]')
+    expect(timer?.textContent).toBe('20')
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(timer?.textContent).toBe('20')
+    button('Воспроизвести трек').click()
+    await vi.advanceTimersByTimeAsync(3500)
+    expect(container.querySelector('[role="timer"]')?.textContent).toBe('17')
+    await vi.advanceTimersByTimeAsync(16_500)
+    await nextTick()
+    expect(container.textContent).toContain('Первый вопрос')
+    expect(container.textContent).toContain('Правильный ответ: Да')
+    expect(container.querySelector('.play-option-correct')?.textContent).toContain('Да')
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { option_id: null })
+    button('Следующий трек').click()
+    await nextTick()
+    expect(container.textContent).toContain('Второй вопрос')
+    expect(container.textContent).not.toContain('Правильный ответ: Да')
+    expect(container.textContent).not.toContain('Время вышло')
+
+    button('Воспроизвести трек').click()
+    await vi.advanceTimersByTimeAsync(20_000)
+    await nextTick()
+    expect(container.textContent).toContain('Правильный ответ: Верно')
+    expect(api.post).not.toHaveBeenCalledWith('/quizzes/9/attempts', expect.anything())
+    button('Посмотреть результат').click()
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
+      answers: [{ question_id: 11, option_id: null }, { question_id: 12, option_id: null }],
+    })
+    expect(container.textContent).toContain('Правильных ответов: 0 из 2')
+    expect(container.textContent).toContain('Время вышло — ответ не выбран.')
+  })
+
+  it('retains the selected answer and retries a failed answer check', async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: { correct_option_id: 101 } })
+    await mount()
+    await selectOption(1)
+    await vi.waitFor(() => expect(container.textContent).toContain('Не удалось получить правильный ответ'))
+
+    expect(container.textContent).not.toContain('Следующий трек')
+    expect(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]?.checked).toBe(true)
+    button('Повторить загрузку ответа').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Правильный ответ: Да'))
+    expect(api.post).toHaveBeenLastCalledWith('/quizzes/9/questions/11/answer', { option_id: 102 })
+    expect(container.querySelector('.play-option-incorrect')?.textContent).toContain('Нет')
+    expect(container.textContent).toContain('Следующий трек')
+  })
+})

@@ -79,6 +79,8 @@ input[type="radio"], input[type="range"] { accent-color: var(--accent); }
 .notice { border: 1px solid var(--border); border-radius: .8rem; background: var(--surface-raised); padding: .85rem 1rem; font-size: .875rem; }
 .notice-error { border-color: #78414d; color: var(--danger); }
 .notice-success { border-color: #426d58; color: var(--success); }
+.answer-correct { color: var(--success); }
+.answer-incorrect { color: var(--danger); }
 .quiz-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 1rem; }
 .quiz-card { display: flex; flex-direction: column; min-width: 0; gap: 1.5rem; }
 .quiz-card h2, .quiz-card p { overflow-wrap: anywhere; }
