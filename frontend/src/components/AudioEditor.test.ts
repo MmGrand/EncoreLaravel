@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useSoundStore } from '../stores/sound'
 import AudioEditor from './AudioEditor.vue'
 
 const mocks = vi.hoisted(() => {
@@ -9,10 +11,18 @@ const mocks = vi.hoisted(() => {
     currentTime: 0,
     events: {} as Record<string, (...args: number[]) => void>,
   }
-  const region = { id: 'selection', start: 0, end: 30 }
+  const region = {
+    id: 'selection', start: 0, end: 30,
+    setOptions: vi.fn((options: { start: number; end: number }) => {
+      region.start = options.start
+      region.end = options.end
+    }),
+  }
+  const regionEvents: Record<string, (item: typeof region) => void> = {}
   const regions = {
     addRegion: vi.fn(() => region),
     getRegions: vi.fn(() => [region]),
+    on: vi.fn((name: string, callback: (item: typeof region) => void) => { regionEvents[name] = callback }),
   }
   const player = {
     registerPlugin: vi.fn(() => regions),
@@ -34,7 +44,7 @@ const mocks = vi.hoisted(() => {
       state.events.pause?.()
     }),
   }
-  return { state, region, regions, player }
+  return { state, region, regionEvents, regions, player }
 })
 
 vi.mock('wavesurfer.js', () => ({ default: { create: () => mocks.player } }))
@@ -50,7 +60,7 @@ async function chooseFile(): Promise<void> {
   input.files = files.files
   input.dispatchEvent(new Event('change', { bubbles: true }))
   await vi.waitFor(() => {
-    expect(container.textContent).toContain('Прослушать фрагмент')
+    expect(container.querySelector('button[aria-label="Прослушать фрагмент"]')).not.toBeNull()
   })
 }
 
@@ -61,6 +71,10 @@ beforeEach(() => {
   mocks.state.events = {}
   mocks.region.start = 0
   mocks.region.end = 30
+  localStorage.clear()
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  vi.stubGlobal('confirm', vi.fn(() => true))
   vi.stubGlobal('AudioContext', class {
     decodeAudioData(): Promise<{ duration: number }> {
       return Promise.resolve({ duration: 60 })
@@ -75,6 +89,7 @@ beforeEach(() => {
   container = document.createElement('div')
   document.body.appendChild(container)
   app = createApp(AudioEditor)
+  app.use(pinia)
   app.mount(container)
 })
 
@@ -102,18 +117,18 @@ describe('audio preview', () => {
 
   it('pauses, resumes at the same position, and stops at the selection end', async () => {
     await chooseFile()
-    const button = container.querySelector<HTMLButtonElement>('button')!
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Прослушать фрагмент"]')!
 
     button.click()
     await nextTick()
     expect(mocks.player.play).toHaveBeenLastCalledWith(0, 30)
-    expect(button.textContent).toContain('Пауза')
+    expect(button.getAttribute('aria-label')).toBe('Пауза')
 
     mocks.state.currentTime = 5
     button.click()
     await nextTick()
     expect(mocks.player.pause).toHaveBeenCalledOnce()
-    expect(button.textContent).toContain('Прослушать фрагмент')
+    expect(button.getAttribute('aria-label')).toBe('Прослушать фрагмент')
 
     button.click()
     await nextTick()
@@ -123,22 +138,77 @@ describe('audio preview', () => {
     mocks.state.events.timeupdate?.(30)
     await nextTick()
     expect(mocks.player.pause).toHaveBeenCalledTimes(2)
-    expect(button.textContent).toContain('Прослушать фрагмент')
+    expect(button.getAttribute('aria-label')).toBe('Прослушать фрагмент')
 
     button.click()
     await nextTick()
     expect(mocks.player.play).toHaveBeenLastCalledWith(0, 30)
   })
 
-  it('applies volume and keeps it when selecting another file', async () => {
+  it('uses the shared volume and keeps it when selecting another file', async () => {
     await chooseFile()
-    const slider = container.querySelector<HTMLInputElement>('input[type="range"]')!
-    slider.value = '0.35'
-    slider.dispatchEvent(new Event('input', { bubbles: true }))
+    useSoundStore().setVolume(0.35)
     await nextTick()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
 
     await chooseFile()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
+  })
+
+  it('updates duration when the selection moves and validates exact boundaries', async () => {
+    await chooseFile()
+    mocks.region.start = 10
+    mocks.region.end = 25
+    mocks.regionEvents['region-update']?.(mocks.region)
+    await nextTick()
+    expect(container.textContent).toContain('15.00 сек.')
+    const fields = container.querySelectorAll<HTMLInputElement>('.audio-time-input')
+    expect(fields[0]?.value).toBe('00:10.0')
+    expect(fields[1]?.value).toBe('00:25.0')
+    fields[1]!.value = '00:50.0'
+    fields[1]!.dispatchEvent(new Event('input', { bubbles: true }))
+    fields[1]!.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(container.textContent).toContain('не более 30 секунд')
+    expect(mocks.region.end).toBe(25)
+    fields[1]!.value = '00:20.0'
+    fields[1]!.dispatchEvent(new Event('input', { bubbles: true }))
+    fields[1]!.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(mocks.region.end).toBe(20)
+    expect(container.textContent).toContain('10.00 сек.')
+  })
+
+  it('can pause playback even when a boundary field is invalid', async () => {
+    await chooseFile()
+    const button = container.querySelector<HTMLButtonElement>('button[aria-label="Прослушать фрагмент"]')!
+    button.click()
+    await nextTick()
+    const end = container.querySelectorAll<HTMLInputElement>('.audio-time-input')[1]!
+    end.value = '01:00.0'
+    end.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    button.click()
+    expect(mocks.player.pause).toHaveBeenCalledOnce()
+  })
+
+  it('validates time format and adjusts the selection in tenths of a second', async () => {
+    await chooseFile()
+    const fields = container.querySelectorAll<HTMLInputElement>('.audio-time-input')
+    fields[1]!.value = '00:60.0'
+    fields[1]!.dispatchEvent(new Event('input', { bubbles: true }))
+    fields[1]!.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(container.textContent).toContain('формате мм:сс.д')
+    expect(mocks.region.end).toBe(30)
+    fields[1]!.value = '00:20.125'
+    fields[1]!.dispatchEvent(new Event('input', { bubbles: true }))
+    fields[1]!.dispatchEvent(new Event('change', { bubbles: true }))
+    await nextTick()
+    expect(mocks.region.end).toBe(20.125)
+    container.querySelector<HTMLButtonElement>('button[aria-label="Увеличить конец на 0,1 секунды"]')!.click()
+    await nextTick()
+    expect(mocks.region.end).toBe(20.225)
+    expect(fields[1]!.value).toBe('00:20.225')
   })
 })

@@ -32,26 +32,32 @@ async function remove(id: number): Promise<void> {
 </script>
 
 <template>
-  <section class="rounded-3xl bg-white p-7 shadow-xl shadow-slate-900/5 sm:p-10">
-    <div class="flex flex-wrap items-center justify-between gap-4">
+  <section class="page-stack">
+    <div class="page-heading">
       <div>
-        <RouterLink :to="{ name: 'home' }" class="text-sm text-violet-700">Личный кабинет</RouterLink>
-        <h1 class="mt-2 text-3xl font-semibold">Мои квизы</h1>
+        <p class="eyebrow">Ваша коллекция</p>
+        <h1 class="page-title">Мои квизы</h1>
+        <p class="page-description">Все ваши музыкальные идеи в одном месте.</p>
       </div>
-      <RouterLink :to="{ name: 'quiz-create' }" class="rounded-xl bg-violet-700 px-4 py-3 font-semibold text-white">Создать квиз</RouterLink>
+      <RouterLink :to="{ name: 'quiz-create' }" class="button button-primary">Создать квиз</RouterLink>
     </div>
-    <p v-if="error" role="alert" class="mt-5 text-rose-700">{{ error }}</p>
-    <p v-if="loading" class="mt-8 text-slate-500">Загрузка…</p>
-    <p v-else-if="!error && !store.quizzes.length" class="mt-8 text-slate-500">У вас пока нет квизов.</p>
-    <ul v-else class="mt-8 space-y-3">
-      <li v-for="quiz in store.quizzes" :key="quiz.id" class="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 p-4">
+    <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
+    <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
+    <div v-else-if="!error && !store.quizzes.length" class="panel">
+      <h2 class="section-title">У вас пока нет квизов.</h2>
+      <p class="page-description">Создайте первый квиз и наполните его музыкой.</p>
+      <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary mt-5">Создать квиз</RouterLink>
+    </div>
+    <ul v-else class="quiz-grid">
+      <li v-for="quiz in store.quizzes" :key="quiz.id" class="panel quiz-card">
         <div>
-          <h2 class="font-semibold">{{ quiz.title }}</h2>
-          <p v-if="quiz.description" class="text-sm text-slate-500">{{ quiz.description }}</p>
+          <p class="eyebrow">Квиз</p>
+          <h2 class="section-title mt-3">{{ quiz.title }}</h2>
+          <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
         </div>
-        <div class="flex gap-4 text-sm font-semibold">
-          <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id } }" class="text-violet-700">Редактировать</RouterLink>
-          <button type="button" :disabled="deleting !== null" class="text-rose-700 disabled:opacity-50" @click="remove(quiz.id)">Удалить</button>
+        <div class="quiz-card-actions">
+          <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id } }" class="text-link">Редактировать</RouterLink>
+          <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
         </div>
       </li>
     </ul>

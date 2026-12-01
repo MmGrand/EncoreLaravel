@@ -1,9 +1,7 @@
 <script setup lang="ts">
-import axios from 'axios'
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin from 'wavesurfer.js/plugins/regions'
-import { api } from '../lib/api'
 import {
   audioBufferToWav,
   MAX_FRAGMENT_DURATION_SECONDS,
@@ -11,10 +9,12 @@ import {
   MAX_SOURCE_SIZE_BYTES,
   validateSourceFile,
 } from '../lib/audio'
+import { useSoundStore } from '../stores/sound'
 
 const emit = defineEmits<{
-  uploaded: [objectKey: string]
+  prepared: [audio: Blob]
   processing: [active: boolean]
+  dirty: [active: boolean]
 }>()
 
 const waveform = ref<HTMLDivElement | null>(null)
@@ -22,13 +22,18 @@ const errorMessage = ref('')
 const isReady = ref(false)
 const isProcessing = ref(false)
 const isPlaying = ref(false)
-const volume = ref(1)
+const sound = useSoundStore()
+const startText = ref('00:00.0')
+const endText = ref('00:00.0')
+const duration = ref(0)
+const rangeError = ref('')
 let wavesurfer: WaveSurfer | null = null
 let regions: ReturnType<typeof RegionsPlugin.create> | null = null
 let regionId: string | null = null
 let objectUrl: string | null = null
 let audioContext: AudioContext | null = null
 let selectedBuffer: AudioBuffer | null = null
+let disposed = false
 
 function cleanupPlayer(): void {
   regionId = null
@@ -48,11 +53,18 @@ function cleanupPlayer(): void {
   selectedBuffer = null
   isReady.value = false
   isPlaying.value = false
+  emit('dirty', false)
 }
 
 async function onFileChange(event: Event): Promise<void> {
-  const file = (event.target as HTMLInputElement).files?.[0]
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
   if (!file) return
+  if (isReady.value && !window.confirm('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) {
+    input.value = ''
+    return
+  }
+  input.value = ''
 
   errorMessage.value = ''
   cleanupPlayer()
@@ -67,7 +79,9 @@ async function onFileChange(event: Event): Promise<void> {
     objectUrl = URL.createObjectURL(file)
     audioContext = new AudioContext()
     const decoded = await file.arrayBuffer()
+    if (disposed) return
     selectedBuffer = await audioContext.decodeAudioData(decoded)
+    if (disposed) return
 
     const validationError = validateSourceFile(file, selectedBuffer.duration)
     if (validationError) {
@@ -76,13 +90,14 @@ async function onFileChange(event: Event): Promise<void> {
       return
     }
 
+    const styles = getComputedStyle(document.documentElement)
     wavesurfer = WaveSurfer.create({
       container: waveform.value!,
-      waveColor: '#c4b5fd',
-      progressColor: '#7c3aed',
+      waveColor: styles.getPropertyValue('--wave').trim(),
+      progressColor: styles.getPropertyValue('--wave-progress').trim(),
       height: 120,
     })
-    wavesurfer.setVolume(volume.value)
+    wavesurfer.setVolume(sound.volume)
     wavesurfer.on('play', () => { isPlaying.value = true })
     wavesurfer.on('pause', () => { isPlaying.value = false })
     wavesurfer.on('finish', () => { isPlaying.value = false })
@@ -95,6 +110,7 @@ async function onFileChange(event: Event): Promise<void> {
     regions = wavesurfer.registerPlugin(RegionsPlugin.create())
 
     await wavesurfer.load(objectUrl)
+    if (disposed) return
 
     const end = Math.min(selectedBuffer.duration, MAX_FRAGMENT_DURATION_SECONDS)
     const region = regions.addRegion({
@@ -102,17 +118,72 @@ async function onFileChange(event: Event): Promise<void> {
       end,
       drag: true,
       resize: true,
-      color: 'rgba(124, 58, 237, 0.18)',
+      maxLength: MAX_FRAGMENT_DURATION_SECONDS,
+      color: styles.getPropertyValue('--wave-region').trim(),
     })
     regionId = region.id
+    updateRange(region.start, region.end)
+    regions.on('region-update', (updated) => {
+      if (updated.id === regionId) updateRange(updated.start, updated.end)
+    })
     isReady.value = true
+    emit('dirty', true)
   } catch {
-    cleanupPlayer()
-    errorMessage.value = 'Не удалось декодировать аудиофайл. Проверьте формат или повреждение файла.'
+    if (!disposed) {
+      cleanupPlayer()
+      errorMessage.value = 'Не удалось декодировать аудиофайл. Проверьте формат или повреждение файла.'
+    }
   } finally {
     isProcessing.value = false
     emit('processing', false)
   }
+}
+
+function updateRange(start: number, end: number): void {
+  startText.value = formatTime(start)
+  endText.value = formatTime(Math.min(end, selectedBuffer?.duration ?? end))
+  duration.value = end - start
+  rangeError.value = ''
+}
+
+function formatTime(seconds: number): string {
+  const ms = Math.floor(seconds * 1000 + 1e-7)
+  const minutes = Math.floor(ms / 60000)
+  const wholeSeconds = Math.floor(ms / 1000) % 60
+  const fraction = String(ms % 1000).padStart(3, '0').replace(/0+$/, '') || '0'
+  return `${String(minutes).padStart(2, '0')}:${String(wholeSeconds).padStart(2, '0')}.${fraction}`
+}
+
+function parseTime(value: string): number | null {
+  const parts = /^(\d{1,2}):([0-5]\d)(?:[.,](\d{1,3}))?$/.exec(value.trim())
+  if (!parts) return null
+  return Number(parts[1]) * 60 + Number(parts[2]) + Number(`0.${parts[3] ?? '0'}`)
+}
+
+function applyRange(): boolean {
+  const start = parseTime(startText.value)
+  const end = parseTime(endText.value)
+  const region = regions?.getRegions().find((item) => item.id === regionId)
+  if (start === null || end === null ||
+      !selectedBuffer || start < 0 || start >= end || end > selectedBuffer.duration ||
+      end - start > MAX_FRAGMENT_DURATION_SECONDS || !region) {
+    rangeError.value = 'Укажите время в формате мм:сс.д: конец должен быть больше начала, внутри файла, а длительность — не более 30 секунд.'
+    return false
+  }
+  region.setOptions({ start, end })
+  updateRange(start, end)
+  return true
+}
+
+function adjustTime(side: 'start' | 'end', delta: number): void {
+  const field = side === 'start' ? startText : endText
+  const value = parseTime(field.value)
+  if (value === null || value + delta < 0) {
+    rangeError.value = 'Укажите корректное время в формате мм:сс.д.'
+    return
+  }
+  field.value = formatTime(Math.round((value + delta) * 1000) / 1000)
+  applyRange()
 }
 
 function getRegionRange(): { start: number; end: number } | null {
@@ -122,13 +193,13 @@ function getRegionRange(): { start: number; end: number } | null {
 }
 
 async function togglePlayback(): Promise<void> {
-  const range = getRegionRange()
-  if (!range || !wavesurfer) return
-
-  if (wavesurfer.isPlaying()) {
+  if (wavesurfer?.isPlaying()) {
     wavesurfer.pause()
     return
   }
+  if (!applyRange()) return
+  const range = getRegionRange()
+  if (!range || !wavesurfer) return
 
   const currentTime = wavesurfer.getCurrentTime()
   const start = currentTime >= range.start && currentTime < range.end
@@ -142,13 +213,12 @@ async function togglePlayback(): Promise<void> {
   }
 }
 
-function updateVolume(): void {
-  wavesurfer?.setVolume(volume.value)
-}
+watch(() => sound.volume, (value) => wavesurfer?.setVolume(value))
 
-async function trimAndUpload(): Promise<void> {
+function prepareFragment(): void {
   if (!selectedBuffer) return
 
+  if (!applyRange()) return
   const range = getRegionRange()
   if (!range) {
     errorMessage.value = 'Сначала выделите фрагмент на дорожке.'
@@ -162,14 +232,15 @@ async function trimAndUpload(): Promise<void> {
   }
 
   errorMessage.value = ''
-  isProcessing.value = true
-  emit('processing', true)
-
   try {
     const sampleRate = selectedBuffer.sampleRate
     const startFrame = Math.floor(range.start * sampleRate)
-    const endFrame = Math.min(selectedBuffer.length, Math.ceil(range.end * sampleRate))
+    const endFrame = Math.min(selectedBuffer.length, Math.floor(range.end * sampleRate), startFrame + sampleRate * MAX_FRAGMENT_DURATION_SECONDS)
     const frameCount = Math.max(0, endFrame - startFrame)
+    if (frameCount === 0) {
+      errorMessage.value = 'Фрагмент слишком короткий.'
+      return
+    }
     const fragment = new AudioBuffer({
       length: frameCount,
       numberOfChannels: selectedBuffer.numberOfChannels,
@@ -188,55 +259,31 @@ async function trimAndUpload(): Promise<void> {
       throw new Error('fragment-too-large')
     }
 
-    const uploadResponse = await api.post<{
-      data: {
-        upload_url: string
-        object_key: string
-        headers: Record<string, string>
-        expires_at: string
-      }
-    }>('/audio/upload-url', {
-      size: blob.size,
-      mime_type: 'audio/wav',
-    })
-
-    const upload = uploadResponse.data.data
-    await fetch(upload.upload_url, {
-      method: 'PUT',
-      body: blob,
-      headers: upload.headers,
-    }).then((response) => {
-      if (!response.ok) {
-        throw new Error(`upload-failed:${response.status}`)
-      }
-    })
-
-    emit('uploaded', upload.object_key)
+    emit('prepared', blob)
+    cleanupPlayer()
   } catch (error) {
     if (error instanceof Error && error.message === 'fragment-too-large') {
       errorMessage.value = 'Готовый WAV-фрагмент больше 15 MiB.'
-    } else if (axios.isAxiosError(error)) {
-      errorMessage.value = 'Сервер отклонил загрузку аудио. Проверьте размер и формат.'
     } else {
-      errorMessage.value = 'Не удалось загрузить аудиофрагмент в хранилище.'
+      errorMessage.value = 'Не удалось подготовить аудиофрагмент.'
     }
-  } finally {
-    isProcessing.value = false
-    emit('processing', false)
   }
 }
 
-onBeforeUnmount(cleanupPlayer)
+onBeforeUnmount(() => {
+  disposed = true
+  cleanupPlayer()
+})
 </script>
 
 <template>
-  <section class="rounded-2xl border border-slate-200 bg-white p-5">
+  <section class="panel-raised">
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h2 class="text-lg font-semibold text-slate-950">Аудиофрагмент</h2>
-        <p class="mt-1 text-sm text-slate-500">MP3, WAV, M4A/AAC, WebM или Ogg, до 5 минут.</p>
+        <h3 class="section-title">Аудиофрагмент</h3>
+        <p class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, до 5 минут.</p>
       </div>
-      <label class="inline-flex cursor-pointer items-center justify-center rounded-xl border border-violet-200 px-4 py-2 text-sm font-semibold text-violet-700 hover:border-violet-400">
+      <label class="button button-secondary cursor-pointer">
         Выбрать файл
         <input
           class="sr-only"
@@ -248,22 +295,45 @@ onBeforeUnmount(cleanupPlayer)
       </label>
     </div>
 
-    <div ref="waveform" class="mt-5 min-h-30 rounded-xl bg-slate-50" />
+    <div ref="waveform" class="waveform mt-5" />
 
-    <div v-if="isReady" class="mt-4 flex flex-wrap gap-3">
-      <button type="button" class="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700" @click="togglePlayback">
-        {{ isPlaying ? 'Пауза' : 'Прослушать фрагмент' }}
+    <div v-if="isReady" class="mt-4 space-y-4">
+      <div class="audio-range-fields">
+        <div class="audio-time-group">
+          <div class="audio-time-field">
+            <label><span class="audio-time-caption" aria-hidden="true">Начало</span><span class="sr-only">Начало фрагмента, минуты и секунды</span>
+              <input v-model="startText" type="text" inputmode="text" class="audio-time-input" @change="applyRange" />
+            </label>
+            <div class="audio-time-steps">
+              <button type="button" aria-label="Увеличить начало на 0,1 секунды" @click="adjustTime('start', 0.1)">▲</button>
+              <button type="button" aria-label="Уменьшить начало на 0,1 секунды" @click="adjustTime('start', -0.1)">▼</button>
+            </div>
+          </div>
+          <span class="muted audio-time-separator" aria-hidden="true">—</span>
+          <div class="audio-time-field">
+            <label><span class="audio-time-caption" aria-hidden="true">Конец</span><span class="sr-only">Конец фрагмента, минуты и секунды</span>
+              <input v-model="endText" type="text" inputmode="text" class="audio-time-input" @change="applyRange" />
+            </label>
+            <div class="audio-time-steps">
+              <button type="button" aria-label="Увеличить конец на 0,1 секунды" @click="adjustTime('end', 0.1)">▲</button>
+              <button type="button" aria-label="Уменьшить конец на 0,1 секунды" @click="adjustTime('end', -0.1)">▼</button>
+            </div>
+          </div>
+        </div>
+        <p class="muted text-sm">Длительность: <strong>{{ duration.toFixed(2) }} сек.</strong></p>
+      </div>
+      <p v-if="rangeError" role="alert" class="notice notice-error">{{ rangeError }}</p>
+      <div class="flex flex-wrap items-center gap-3">
+      <button type="button" class="button button-secondary icon-button" :aria-label="isPlaying ? 'Пауза' : 'Прослушать фрагмент'" @click="togglePlayback">
+        <span aria-hidden="true">{{ isPlaying ? '❚❚' : '▶' }}</span>
       </button>
-      <label class="flex items-center gap-2 text-sm font-medium text-slate-700">
-        Громкость
-        <input v-model.number="volume" type="range" min="0" max="1" step="0.05" @input="updateVolume" />
-      </label>
-      <button type="button" :disabled="isProcessing" class="rounded-xl bg-violet-700 px-4 py-2 text-sm font-semibold text-white disabled:opacity-60" @click="trimAndUpload">
-        {{ isProcessing ? 'Загрузка…' : 'Обрезать и сохранить' }}
+      <button type="button" :disabled="isProcessing" class="button button-primary" @click="prepareFragment">
+        Применить фрагмент
       </button>
+      </div>
     </div>
 
-    <p v-if="errorMessage" role="alert" class="mt-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+    <p v-if="errorMessage" role="alert" class="notice notice-error mt-4">
       {{ errorMessage }}
     </p>
   </section>
