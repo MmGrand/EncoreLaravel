@@ -3,8 +3,10 @@ import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import draggable from 'vuedraggable'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import QuestionCard from '../components/QuestionCard.vue'
 import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
 import { deleteDraft, newQuestion, readDraft, useQuizDraft, writeDraft, type QuizDraft } from '../lib/quizDraft'
 import { useAuthStore } from '../stores/auth'
 import { useQuizStore, type QuizQuestion } from '../stores/quiz'
@@ -26,6 +28,10 @@ const activeKey = ref<string | null>(null)
 const pendingDraft = ref<QuizDraft | null>(null)
 const draftConflict = ref(false)
 const reorderMessage = ref('')
+const titleInput = ref<HTMLInputElement | null>(null)
+const descriptionInput = ref<HTMLTextAreaElement | null>(null)
+const errorNotice = ref<HTMLElement | null>(null)
+const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
 let quizId: number | undefined
 let draftKey = ''
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -36,6 +42,8 @@ let writeQueue: Promise<void> = Promise.resolve()
 
 const activeIndex = computed(() => questions.value.findIndex((item) => item.key === activeKey.value))
 const activeQuestion = computed(() => questions.value[activeIndex.value])
+const titleInvalid = computed(() => error.value === 'Укажите название квиза.' || error.value.startsWith('Название квиза не должно'))
+const descriptionInvalid = computed(() => error.value.startsWith('Описание квиза не должно'))
 
 function keyFor(id?: number): string {
   return `${auth.user?.id}:quiz:${id ?? 'new'}`
@@ -136,15 +144,18 @@ function addQuestion(): void {
   activeKey.value = item.key
 }
 
-function returnToList(): void {
+async function returnToList(): Promise<void> {
   if (processing.value) return
-  if (audioDirty.value && !window.confirm('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
   audioDirty.value = false
   activeKey.value = null
 }
 
-function removeQuestion(index: number): void {
-  if (window.confirm('Удалить вопрос из квиза?')) questions.value.splice(index, 1)
+async function removeQuestion(index: number): Promise<void> {
+  const key = questions.value[index]?.key
+  if (!key || !await requestConfirmation('Удалить вопрос из квиза?')) return
+  const currentIndex = questions.value.findIndex((question) => question.key === key)
+  if (currentIndex !== -1) questions.value.splice(currentIndex, 1)
 }
 
 async function moveQuestion(index: number, direction: -1 | 1): Promise<void> {
@@ -175,22 +186,40 @@ async function save(): Promise<void> {
   saved.value = false
   if (!title.value.trim()) {
     error.value = 'Укажите название квиза.'
+    await nextTick()
+    titleInput.value?.focus()
+    return
+  }
+  if (title.value.length > 255) {
+    error.value = 'Название квиза не должно превышать 255 символов.'
+    await nextTick()
+    titleInput.value?.focus()
+    return
+  }
+  if (description.value.length > 2000) {
+    error.value = 'Описание квиза не должно превышать 2000 символов.'
+    await nextTick()
+    descriptionInput.value?.focus()
     return
   }
   if (!questions.value.length) {
     error.value = 'Добавьте хотя бы один вопрос.'
+    await nextTick()
+    errorNotice.value?.focus()
     return
   }
   const invalid = questions.value.findIndex(({ question, audio }) =>
     !question.text.trim() || (!question.audio_path && !audio) ||
     question.options.length < 2 || question.options.length > 6 ||
-    question.options.some((option) => !option.text.trim()) ||
+    question.options.some((option) => !option.text.trim() || option.text.length > 255) ||
     question.options.filter((option) => option.is_correct).length !== 1,
   )
   if (invalid !== -1) {
     const item = questions.value[invalid]
     if (item) activeKey.value = item.key
     error.value = `Проверьте вопрос ${invalid + 1}: заполните текст и варианты, добавьте аудио и выберите один правильный ответ.`
+    await nextTick()
+    errorNotice.value?.focus()
     return
   }
   saving.value = true
@@ -258,9 +287,9 @@ onBeforeRouteLeave(async () => {
     error.value = 'Дождитесь окончания обработки или сохранения.'
     return false
   }
-  if (audioDirty.value && !window.confirm('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return false
+  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return false
   await flushDraft()
-  if (draftError.value && !window.confirm('Черновик не удалось сохранить. Покинуть редактор и потерять изменения?')) return false
+  if (draftError.value && !await requestConfirmation('Черновик не удалось сохранить. Покинуть редактор и потерять изменения?')) return false
   return true
 })
 
@@ -273,6 +302,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page-stack">
+    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div>
       <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
       <RouterLink v-else :to="{ name: 'quizzes' }" class="text-link text-sm">← К списку квизов</RouterLink>
@@ -280,7 +310,7 @@ onBeforeUnmount(() => {
       <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и варианты ответа.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
     </div>
     <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
-    <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
+    <p v-if="error" id="quiz-editor-error" ref="errorNotice" role="alert" tabindex="-1" class="notice notice-error">{{ error }}</p>
     <p v-if="draftError" role="alert" class="notice notice-error">{{ draftError }}</p>
     <p v-if="saved" role="status" class="notice notice-success">Квиз сохранён.</p>
     <div v-if="pendingDraft" class="panel space-y-4">
@@ -292,7 +322,7 @@ onBeforeUnmount(() => {
         <button type="button" class="button button-secondary" @click="discardDraft">Удалить черновик</button>
       </div>
     </div>
-    <form v-if="ready" class="space-y-6" @submit.prevent="!activeQuestion && save()">
+    <form v-if="ready" class="space-y-6" novalidate @submit.prevent="!activeQuestion && save()">
       <fieldset :disabled="saving || processing" class="space-y-6">
         <template v-if="activeQuestion">
           <QuestionCard :key="activeQuestion.key" :question="activeQuestion.question" :number="activeIndex + 1"
@@ -305,10 +335,12 @@ onBeforeUnmount(() => {
           <div class="panel space-y-5">
             <h2 class="section-title">О квизе</h2>
             <label class="field">Название
-              <input v-model.trim="title" required maxlength="255" class="input" />
+              <input ref="titleInput" v-model.trim="title" required maxlength="255" class="input"
+                :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? 'quiz-editor-error' : undefined" />
             </label>
             <label class="field">Описание
-              <textarea v-model.trim="description" maxlength="2000" class="input" />
+              <textarea ref="descriptionInput" v-model.trim="description" maxlength="2000" class="input"
+                :aria-invalid="descriptionInvalid" :aria-describedby="descriptionInvalid ? 'quiz-editor-error' : undefined" />
             </label>
           </div>
           <div class="panel space-y-4">
@@ -324,7 +356,7 @@ onBeforeUnmount(() => {
                 <div class="panel-raised question-row">
                   <button type="button" class="question-drag-handle"
                     :aria-label="`Вопрос ${index + 1}: перетащите или используйте стрелки вверх и вниз для сортировки`"
-                    aria-keyshortcuts="ArrowUp ArrowDown" title="Перетащите или используйте стрелки клавиатуры"
+                    aria-keyshortcuts="ArrowUp ArrowDown"
                     @keydown.up.prevent="moveQuestion(index, -1)" @keydown.down.prevent="moveQuestion(index, 1)">⠿</button>
                   <div class="question-summary">
                     <p class="eyebrow">Вопрос {{ index + 1 }}</p>

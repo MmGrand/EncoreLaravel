@@ -51,8 +51,8 @@ class QuizAudio
         }
         $data = $disk->get($destination);
         $duration = is_string($data) ? $this->duration($data) : null;
-        if ($duration === null || $duration > 30000) {
-            throw ValidationException::withMessages([$field => 'Аудиофайл повреждён или превышает 30 секунд.']);
+        if ($duration === null) {
+            throw ValidationException::withMessages([$field => 'Аудиофайл повреждён или его длительность не равна 20 секундам.']);
         }
 
         $intent->update(['attached_at' => now()]);
@@ -85,7 +85,7 @@ class QuizAudio
             || $header['byte_rate'] !== $header['rate'] * $header['align']
             || $header['data'] !== $length - 44 || $header['data'] === 0
             || $header['data'] % $header['align'] !== 0
-            || $header['data'] > $header['byte_rate'] * 30) {
+            || $header['data'] !== $header['byte_rate'] * 20) {
             return null;
         }
 

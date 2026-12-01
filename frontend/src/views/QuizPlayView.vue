@@ -30,6 +30,7 @@ const hasAnsweredCurrent = computed(() => {
   const question = currentQuestion.value
   return question !== null && answers.value[question.id] !== undefined
 })
+const canAnswer = computed(() => timerStarted.value && !hasAnsweredCurrent.value && !submitting.value)
 const questionProgress = computed(() => {
   const total = quiz.value?.questions.length ?? 0
   return total > 0 ? ((currentIndex.value + 1) / total) * 100 : 0
@@ -129,7 +130,7 @@ function nextQuestion(): void {
 }
 
 function selectOption(optionId: number): void {
-  if (!currentQuestion.value || result.value || hasAnsweredCurrent.value) return
+  if (!currentQuestion.value || result.value || !canAnswer.value) return
   answers.value[currentQuestion.value.id] = optionId
   stopQuestionTimer()
   void revealAnswer()
@@ -254,7 +255,8 @@ function optionText(questionId: number, optionId: number): string {
         </div>
       </div>
 
-      <fieldset class="play-options">
+      <p v-if="!timerStarted && !hasAnsweredCurrent" class="muted text-sm">Включите аудио, чтобы выбрать ответ.</p>
+      <fieldset class="play-options" :class="{ 'play-options-answered': hasAnsweredCurrent }">
         <legend class="play-eyebrow">ВЫБЕРИТЕ ОТВЕТ</legend>
         <label
           v-for="(option, index) in currentQuestion.options"
@@ -263,6 +265,8 @@ function optionText(questionId: number, optionId: number): string {
           :class="{
             'play-option-correct': correctOptionId === option.id,
             'play-option-incorrect': correctOptionId !== null && answers[currentQuestion.id] === option.id && correctOptionId !== option.id,
+            'play-option-selected': hasAnsweredCurrent && answers[currentQuestion.id] === option.id,
+            'play-option-disabled': !canAnswer,
           }"
         >
           <input
@@ -270,7 +274,7 @@ function optionText(questionId: number, optionId: number): string {
             :name="`answer-${currentQuestion.id}`"
             :checked="answers[currentQuestion.id] === option.id"
             :value="option.id"
-            :disabled="hasAnsweredCurrent || submitting"
+            :disabled="!canAnswer"
             @change="selectOption(option.id)"
           />
           <span class="play-option-number">{{ String(index + 1).padStart(2, '0') }}</span>
@@ -406,11 +410,14 @@ function optionText(questionId: number, optionId: number): string {
   cursor: pointer;
   transition: background .15s, border-color .15s, transform .15s;
 }
-.play-option:hover { transform: translateY(-1px); border-color: var(--play-accent); background: var(--play-card-hover); }
+.play-option:not(.play-option-disabled):hover { transform: translateY(-1px); border-color: var(--play-accent); background: var(--play-card-hover); }
+.play-option-disabled { cursor: default; }
+.play-options-answered .play-option:not(.play-option-selected):not(.play-option-correct) { opacity: .65; }
 .play-option input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
-.play-option:focus-within { outline: 3px solid var(--play-accent); outline-offset: 3px; }
-.play-option-correct, .play-option-correct:hover { border-color: var(--play-success); background: var(--play-card-hover); }
-.play-option-incorrect, .play-option-incorrect:hover { border-color: var(--play-danger); background: var(--play-card-hover); }
+.play-option:not(.play-option-disabled):focus-within { outline: 3px solid var(--play-accent); outline-offset: 3px; }
+.play-option-selected { border-color: var(--play-accent); }
+.play-option-correct { border-color: var(--play-success); background: var(--play-card-hover); }
+.play-option-incorrect { border-color: var(--play-danger); background: var(--play-card-hover); }
 .play-option-number { color: var(--play-subtle); font-size: .75rem; font-weight: 850; font-variant-numeric: tabular-nums; }
 .play-option-text { color: var(--text); font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; }
 .play-option-indicator { display: grid; width: 1.35rem; height: 1.35rem; place-items: center; border: 1px solid var(--border); border-radius: 50%; color: var(--play-on-accent); font-size: .8rem; font-weight: 900; }

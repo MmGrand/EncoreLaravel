@@ -24,6 +24,7 @@ vi.mock('../components/AudioEditor.vue', async () => {
           h('button', { type: 'button', onClick: () => emit('prepared', new Blob(['wav'], { type: 'audio/wav' })) }, 'Подготовить аудио'),
           h('button', { type: 'button', onClick: () => emit('processing', true) }, 'Начать обработку'),
           h('button', { type: 'button', onClick: () => emit('processing', false) }, 'Завершить обработку'),
+          h('button', { type: 'button', onClick: () => emit('dirty', true) }, 'Изменить выделение'),
         ])
       },
     }),
@@ -32,6 +33,7 @@ vi.mock('../components/AudioEditor.vue', async () => {
 
 let app: App
 let container: HTMLDivElement
+let router: ReturnType<typeof createRouter>
 
 function button(text: string): HTMLButtonElement {
   const result = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim() === text)
@@ -49,7 +51,7 @@ async function mount(path = '/quizzes/new'): Promise<void> {
   const pinia = createPinia()
   setActivePinia(pinia)
   useAuthStore().user = { id: 1, name: 'Тест', email: 'test@example.test' }
-  const router = createRouter({
+  router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes/new', name: 'quiz-create', component: QuizEditorView },
@@ -76,7 +78,6 @@ beforeEach(async () => {
     request.onsuccess = () => resolve()
     request.onerror = () => reject(request.error)
   })
-  vi.stubGlobal('confirm', vi.fn(() => true))
 })
 
 afterEach(() => {
@@ -87,6 +88,99 @@ afterEach(() => {
 })
 
 describe('quiz editor', () => {
+  it('deletes a question only after confirmation', async () => {
+    await mount()
+    button('Удалить').click()
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await nextTick()
+    expect(container.textContent).toContain('Новый вопрос')
+    button('Удалить').click()
+    await nextTick()
+    document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Вопросов пока нет'))
+  })
+
+  it('keeps an unconfirmed audio selection when returning is cancelled', async () => {
+    await mount()
+    button('Редактировать').click()
+    await nextTick()
+    button('Изменить выделение').click()
+    button('К вопросам').click()
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await nextTick()
+    expect(container.textContent).toContain('Настройте вопрос, аудиофрагмент')
+    button('К вопросам').click()
+    await nextTick()
+    document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Настройте квиз и добавьте'))
+  })
+
+  it('blocks navigation when loss of audio selection is cancelled', async () => {
+    await mount()
+    button('Редактировать').click()
+    await nextTick()
+    button('Изменить выделение').click()
+    const navigation = router.push('/quizzes')
+    await vi.waitFor(() => expect(document.querySelector('dialog')).not.toBeNull())
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await navigation
+    expect(router.currentRoute.value.path).toBe('/quizzes/new')
+    const retry = router.push('/quizzes')
+    await vi.waitFor(() => expect(document.querySelector('dialog')).not.toBeNull())
+    document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
+    await retry
+    expect(router.currentRoute.value.path).toBe('/quizzes')
+  })
+
+  it('keeps the browser unload protection for unconfirmed audio', async () => {
+    await mount()
+    button('Редактировать').click()
+    await nextTick()
+    button('Изменить выделение').click()
+    const event = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(event)
+    expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('keeps a replacement editor open when discarding its selection is cancelled', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { data: {
+      id: 8, title: 'Квиз', description: null, updated_at: '2026-01-01',
+      questions: [{ id: 1, text: 'Вопрос', audio_path: 'quiz-audio/original.wav',
+        options: [{ text: 'Да', is_correct: true }, { text: 'Нет', is_correct: false }] }],
+    } } })
+    await mount('/quizzes/8/edit')
+    button('Редактировать').click()
+    await nextTick()
+    button('Заменить').click()
+    await nextTick()
+    button('Изменить выделение').click()
+    button('Отменить выбор файла').click()
+    await nextTick()
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await nextTick()
+    expect(container.textContent).toContain('Отменить выбор файла')
+  })
+
+  it('asks before leaving when a draft cannot be saved', async () => {
+    vi.stubGlobal('indexedDB', undefined)
+    await mount()
+    const navigation = router.push('/quizzes')
+    await vi.waitFor(() => expect(document.querySelector('dialog')?.textContent).toContain('Черновик не удалось сохранить'))
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await navigation
+    expect(router.currentRoute.value.path).toBe('/quizzes/new')
+  })
+
+  it('shows an error and focuses an empty title without browser validation', async () => {
+    await mount()
+    button('Сохранить квиз').click()
+    await nextTick()
+    expect(container.textContent).toContain('Укажите название квиза')
+    expect(document.activeElement).toBe(container.querySelector('input[maxlength="255"]'))
+    expect(api.post).not.toHaveBeenCalled()
+  })
   it('opens the incomplete question and preserves validation', async () => {
     await mount()
     await setValue(container.querySelector('input[maxlength="255"]')!, 'Музыка')
