@@ -4,15 +4,13 @@ import WaveSurfer from 'wavesurfer.js'
 import RegionsPlugin from 'wavesurfer.js/plugins/regions'
 import {
   audioBufferToWav,
-  MAX_FRAGMENT_DURATION_SECONDS,
+  FRAGMENT_DURATION_SECONDS,
   MAX_FRAGMENT_SIZE_BYTES,
   MAX_SOURCE_SIZE_BYTES,
   readAudioDuration,
   validateSourceFile,
 } from '../lib/audio'
 import { useSoundStore } from '../stores/sound'
-
-const DEFAULT_FRAGMENT_DURATION_SECONDS = 20
 
 const emit = defineEmits<{
   prepared: [audio: Blob]
@@ -28,7 +26,6 @@ const isPlaying = ref(false)
 const sound = useSoundStore()
 const startText = ref('00:00.0')
 const endText = ref('00:00.0')
-const duration = ref(0)
 const rangeError = ref('')
 let wavesurfer: WaveSurfer | null = null
 let regions: ReturnType<typeof RegionsPlugin.create> | null = null
@@ -137,13 +134,11 @@ async function onFileChange(event: Event): Promise<void> {
     await wavesurfer.load(objectUrl)
     if (disposed) return
 
-    const end = Math.min(selectedBuffer.duration, DEFAULT_FRAGMENT_DURATION_SECONDS)
     const region = regions.addRegion({
       start: 0,
-      end,
+      end: FRAGMENT_DURATION_SECONDS,
       drag: true,
-      resize: true,
-      maxLength: MAX_FRAGMENT_DURATION_SECONDS,
+      resize: false,
       color: styles.getPropertyValue('--wave-region').trim(),
     })
     regionId = region.id
@@ -167,7 +162,6 @@ async function onFileChange(event: Event): Promise<void> {
 function updateRange(start: number, end: number): void {
   startText.value = formatTime(start)
   endText.value = formatTime(Math.min(end, selectedBuffer?.duration ?? end))
-  duration.value = end - start
   rangeError.value = ''
 }
 
@@ -187,27 +181,25 @@ function parseTime(value: string): number | null {
 
 function applyRange(): boolean {
   const start = parseTime(startText.value)
-  const end = parseTime(endText.value)
   const region = regions?.getRegions().find((item) => item.id === regionId)
-  if (start === null || end === null ||
-      !selectedBuffer || start < 0 || start >= end || end > selectedBuffer.duration ||
-      end - start > MAX_FRAGMENT_DURATION_SECONDS || !region) {
-    rangeError.value = 'Укажите время в формате мм:сс.д: конец должен быть больше начала, внутри файла, а длительность — не более 30 секунд.'
+  if (start === null || !selectedBuffer || start < 0 ||
+      start + FRAGMENT_DURATION_SECONDS > selectedBuffer.duration || !region) {
+    rangeError.value = 'Укажите начало в формате мм:сс.д так, чтобы 20-секундный фрагмент помещался внутри файла.'
     return false
   }
+  const end = start + FRAGMENT_DURATION_SECONDS
   region.setOptions({ start, end })
   updateRange(start, end)
   return true
 }
 
-function adjustTime(side: 'start' | 'end', delta: number): void {
-  const field = side === 'start' ? startText : endText
-  const value = parseTime(field.value)
+function adjustTime(delta: number): void {
+  const value = parseTime(startText.value)
   if (value === null || value + delta < 0) {
     rangeError.value = 'Укажите корректное время в формате мм:сс.д.'
     return
   }
-  field.value = formatTime(Math.round((value + delta) * 1000) / 1000)
+  startText.value = formatTime(Math.round((value + delta) * 1000) / 1000)
   applyRange()
 }
 
@@ -250,20 +242,14 @@ function prepareFragment(): void {
     return
   }
 
-  const duration = range.end - range.start
-  if (duration <= 0 || duration > MAX_FRAGMENT_DURATION_SECONDS) {
-    errorMessage.value = 'Длина фрагмента должна быть от 0 до 30 секунд.'
-    return
-  }
-
   errorMessage.value = ''
   try {
     const sampleRate = selectedBuffer.sampleRate
     const startFrame = Math.floor(range.start * sampleRate)
-    const endFrame = Math.min(selectedBuffer.length, Math.floor(range.end * sampleRate), startFrame + sampleRate * MAX_FRAGMENT_DURATION_SECONDS)
-    const frameCount = Math.max(0, endFrame - startFrame)
-    if (frameCount === 0) {
-      errorMessage.value = 'Фрагмент слишком короткий.'
+    const frameCount = sampleRate * FRAGMENT_DURATION_SECONDS
+    const endFrame = startFrame + frameCount
+    if (endFrame > selectedBuffer.length) {
+      errorMessage.value = '20-секундный фрагмент не помещается внутри файла.'
       return
     }
     const fragment = new AudioBuffer({
@@ -307,7 +293,7 @@ onBeforeUnmount(() => {
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h3 class="section-title">Аудиофрагмент</h3>
-        <p class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, до 5 минут.</p>
+        <p class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от 20 секунд до 5 минут.</p>
       </div>
       <label class="button button-secondary cursor-pointer">
         Выбрать файл
@@ -331,22 +317,19 @@ onBeforeUnmount(() => {
               <input v-model="startText" type="text" inputmode="text" class="audio-time-input" @change="applyRange" />
             </label>
             <div class="audio-time-steps">
-              <button type="button" aria-label="Увеличить начало на 0,1 секунды" @click="adjustTime('start', 0.1)">▲</button>
-              <button type="button" aria-label="Уменьшить начало на 0,1 секунды" @click="adjustTime('start', -0.1)">▼</button>
+              <button type="button" aria-label="Увеличить начало на 0,1 секунды" @click="adjustTime(0.1)">▲</button>
+              <button type="button" aria-label="Уменьшить начало на 0,1 секунды" @click="adjustTime(-0.1)">▼</button>
             </div>
           </div>
           <span class="muted audio-time-separator" aria-hidden="true">—</span>
           <div class="audio-time-field">
-            <label><span class="audio-time-caption" aria-hidden="true">Конец</span><span class="sr-only">Конец фрагмента, минуты и секунды</span>
-              <input v-model="endText" type="text" inputmode="text" class="audio-time-input" @change="applyRange" />
-            </label>
-            <div class="audio-time-steps">
-              <button type="button" aria-label="Увеличить конец на 0,1 секунды" @click="adjustTime('end', 0.1)">▲</button>
-              <button type="button" aria-label="Уменьшить конец на 0,1 секунды" @click="adjustTime('end', -0.1)">▼</button>
+            <div>
+              <span class="audio-time-caption">Конец</span>
+              <output class="audio-time-input" aria-label="Конец фрагмента, минуты и секунды">{{ endText }}</output>
             </div>
           </div>
         </div>
-        <p class="muted text-sm">Длительность: <strong>{{ duration.toFixed(2) }} сек.</strong></p>
+        <p class="muted text-sm">Длительность: <strong>20 сек.</strong></p>
       </div>
       <p v-if="rangeError" role="alert" class="notice notice-error">{{ rangeError }}</p>
       <div class="flex flex-wrap items-center gap-3">

@@ -1,8 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
-  MAX_FRAGMENT_DURATION_SECONDS,
-  MAX_FRAGMENT_SIZE_BYTES,
   MAX_SOURCE_DURATION_SECONDS,
   MAX_SOURCE_SIZE_BYTES,
   readAudioDuration,
@@ -83,8 +81,9 @@ describe('audio limits', () => {
       .toBe('Длительность исходного файла не должна превышать 5 минут.')
   })
 
-  it('keeps fragment limits explicit', () => {
-    expect(MAX_FRAGMENT_DURATION_SECONDS).toBe(30)
-    expect(MAX_FRAGMENT_SIZE_BYTES).toBe(15 * 1024 * 1024)
+  it('rejects source files shorter than 20 seconds and accepts the boundary', () => {
+    const file = new File(['audio'], 'short.wav')
+    expect(validateSourceFile(file, 19.999)).toBe('Длительность исходного файла должна быть не менее 20 секунд.')
+    expect(validateSourceFile(file, 20)).toBeNull()
   })
 })

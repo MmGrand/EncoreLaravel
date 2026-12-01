@@ -1,6 +1,6 @@
 export const MAX_SOURCE_SIZE_BYTES = 100 * 1024 * 1024
 export const MAX_SOURCE_DURATION_SECONDS = 5 * 60
-export const MAX_FRAGMENT_DURATION_SECONDS = 30
+export const FRAGMENT_DURATION_SECONDS = 20
 export const MAX_FRAGMENT_SIZE_BYTES = 15 * 1024 * 1024
 
 export function readAudioDuration(file: File, signal: AbortSignal): Promise<number> {
@@ -60,6 +60,10 @@ export function validateSourceFile(file: File, durationSeconds: number): string 
 
   if (!Number.isFinite(durationSeconds) || durationSeconds <= 0 || durationSeconds > MAX_SOURCE_DURATION_SECONDS) {
     return 'Длительность исходного файла не должна превышать 5 минут.'
+  }
+
+  if (durationSeconds < FRAGMENT_DURATION_SECONDS) {
+    return 'Длительность исходного файла должна быть не менее 20 секунд.'
   }
 
   return null
