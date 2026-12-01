@@ -7,6 +7,7 @@ import {
   MAX_FRAGMENT_DURATION_SECONDS,
   MAX_FRAGMENT_SIZE_BYTES,
   MAX_SOURCE_SIZE_BYTES,
+  readAudioDuration,
   validateSourceFile,
 } from '../lib/audio'
 import { useSoundStore } from '../stores/sound'
@@ -34,6 +35,7 @@ let objectUrl: string | null = null
 let audioContext: AudioContext | null = null
 let selectedBuffer: AudioBuffer | null = null
 let disposed = false
+let metadataController: AbortController | null = null
 
 function cleanupPlayer(): void {
   regionId = null
@@ -57,6 +59,7 @@ function cleanupPlayer(): void {
 }
 
 async function onFileChange(event: Event): Promise<void> {
+  if (isProcessing.value) return
   const input = event.target as HTMLInputElement
   const file = input.files?.[0]
   if (!file) return
@@ -76,6 +79,26 @@ async function onFileChange(event: Event): Promise<void> {
   isProcessing.value = true
   emit('processing', true)
   try {
+    metadataController = new AbortController()
+    let sourceDuration: number
+    try {
+      sourceDuration = await readAudioDuration(file, metadataController.signal)
+    } catch (error) {
+      if (!disposed) {
+        errorMessage.value = error instanceof Error ? error.message : 'Не удалось определить длительность аудиофайла.'
+      }
+      return
+    } finally {
+      metadataController = null
+    }
+    if (disposed) return
+
+    const metadataError = validateSourceFile(file, sourceDuration)
+    if (metadataError) {
+      errorMessage.value = metadataError
+      return
+    }
+
     objectUrl = URL.createObjectURL(file)
     audioContext = new AudioContext()
     const decoded = await file.arrayBuffer()
@@ -272,6 +295,7 @@ function prepareFragment(): void {
 
 onBeforeUnmount(() => {
   disposed = true
+  metadataController?.abort()
   cleanupPlayer()
 })
 </script>

@@ -11,6 +11,7 @@ const mocks = vi.hoisted(() => {
     currentTime: 0,
     events: {} as Record<string, (...args: number[]) => void>,
   }
+  const readAudioDuration = vi.fn<(file: File, signal: AbortSignal) => Promise<number>>()
   const region = {
     id: 'selection', start: 0, end: 30,
     setOptions: vi.fn((options: { start: number; end: number }) => {
@@ -44,11 +45,15 @@ const mocks = vi.hoisted(() => {
       state.events.pause?.()
     }),
   }
-  return { state, region, regionEvents, regions, player }
+  return { state, region, regionEvents, regions, player, readAudioDuration }
 })
 
 vi.mock('wavesurfer.js', () => ({ default: { create: () => mocks.player } }))
 vi.mock('wavesurfer.js/plugins/regions', () => ({ default: { create: () => mocks.regions } }))
+vi.mock('../lib/audio', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../lib/audio')>(),
+  readAudioDuration: mocks.readAudioDuration,
+}))
 
 let app: App
 let container: HTMLDivElement
@@ -71,6 +76,7 @@ beforeEach(() => {
   mocks.state.events = {}
   mocks.region.start = 0
   mocks.region.end = 30
+  mocks.readAudioDuration.mockReset().mockResolvedValue(60)
   localStorage.clear()
   const pinia = createPinia()
   setActivePinia(pinia)
@@ -112,6 +118,75 @@ describe('audio preview', () => {
     input.dispatchEvent(new Event('change', { bubbles: true }))
     await nextTick()
     expect(container.textContent).toContain('Исходный файл больше 100 MiB')
+    expect(decode).not.toHaveBeenCalled()
+    expect(mocks.readAudioDuration).not.toHaveBeenCalled()
+  })
+
+  it('rejects audio longer than five minutes before reading or decoding it', async () => {
+    mocks.readAudioDuration.mockResolvedValue(300.01)
+    const decode = vi.spyOn(AudioContext.prototype, 'decodeAudioData')
+    const file = new File(['audio'], 'long.wav', { type: 'audio/wav' })
+    const read = vi.spyOn(file, 'arrayBuffer')
+    const files = new DataTransfer()
+    files.items.add(file)
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(container.textContent).toContain('не должна превышать 5 минут'))
+    expect(read).not.toHaveBeenCalled()
+    expect(decode).not.toHaveBeenCalled()
+  })
+
+  it('accepts a source duration of exactly five minutes', async () => {
+    mocks.readAudioDuration.mockResolvedValue(300)
+    await chooseFile()
+    expect(mocks.player.load).toHaveBeenCalled()
+  })
+
+  it('does not decode when metadata cannot be read', async () => {
+    mocks.readAudioDuration.mockRejectedValue(new Error('Не удалось определить длительность аудиофайла.'))
+    const decode = vi.spyOn(AudioContext.prototype, 'decodeAudioData')
+    const file = new File(['audio'], 'unknown.wav', { type: 'audio/wav' })
+    const read = vi.spyOn(file, 'arrayBuffer')
+    const files = new DataTransfer()
+    files.items.add(file)
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(container.textContent).toContain('Не удалось определить длительность'))
+    expect(read).not.toHaveBeenCalled()
+    expect(decode).not.toHaveBeenCalled()
+  })
+
+  it('rejects decoded audio that exceeds the limit despite valid metadata', async () => {
+    vi.spyOn(AudioContext.prototype, 'decodeAudioData').mockResolvedValue({ duration: 301 } as AudioBuffer)
+    const files = new DataTransfer()
+    files.items.add(new File(['audio'], 'audio.wav', { type: 'audio/wav' }))
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(container.textContent).toContain('не должна превышать 5 минут'))
+    expect(mocks.player.load).not.toHaveBeenCalled()
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:test-audio')
+  })
+
+  it('cancels metadata loading when unmounted', async () => {
+    let signal: AbortSignal | undefined
+    mocks.readAudioDuration.mockImplementation((_file, currentSignal) => {
+      signal = currentSignal
+      return new Promise((_resolve, reject) => {
+        currentSignal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    })
+    const decode = vi.spyOn(AudioContext.prototype, 'decodeAudioData')
+    const files = new DataTransfer()
+    files.items.add(new File(['audio'], 'audio.wav', { type: 'audio/wav' }))
+    const input = container.querySelector<HTMLInputElement>('input[type="file"]')!
+    input.files = files.files
+    input.dispatchEvent(new Event('change', { bubbles: true }))
+    app.unmount()
+    await nextTick()
+    expect(signal?.aborted).toBe(true)
     expect(decode).not.toHaveBeenCalled()
   })
 
