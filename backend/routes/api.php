@@ -14,6 +14,8 @@ Route::middleware('throttle:auth')->group(function () {
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('quizzes', QuizController::class)->except(['update', 'show', 'destroy']);
+    Route::get('/quizzes/{id}/play', [QuizController::class, 'play']);
+    Route::post('/quizzes/{id}/attempts', [QuizController::class, 'attempt']);
     Route::get('/quizzes/{id}', [QuizController::class, 'show']);
     Route::put('/quizzes/{id}', [QuizController::class, 'update']);
     Route::delete('/quizzes/{id}', [QuizController::class, 'destroy']);

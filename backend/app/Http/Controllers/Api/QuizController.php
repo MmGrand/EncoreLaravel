@@ -3,7 +3,9 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\QuizAttemptRequest;
 use App\Http\Requests\QuizRequest;
+use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
 use App\Models\Quiz;
 use App\Services\QuizAudio;
@@ -15,6 +17,70 @@ use Illuminate\Validation\ValidationException;
 
 class QuizController extends Controller
 {
+    public function play(Request $request, int $id): QuizPlayResource
+    {
+        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
+        Gate::authorize('view', $quiz);
+
+        return new QuizPlayResource($quiz);
+    }
+
+    public function attempt(QuizAttemptRequest $request, int $id): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
+        Gate::authorize('view', $quiz);
+
+        $answers = $request->validated()['answers'];
+        $providedQuestionIds = array_map(
+            fn (array $answer): int => (int) $answer['question_id'],
+            $answers
+        );
+        $questionIds = $quiz->questions->modelKeys();
+
+        if (count($providedQuestionIds) !== count($questionIds)
+            || array_diff($questionIds, $providedQuestionIds) !== []
+            || array_diff($providedQuestionIds, $questionIds) !== []) {
+            throw ValidationException::withMessages([
+                'answers' => 'Нужно ответить на каждый вопрос квиза ровно один раз.',
+            ]);
+        }
+
+        $answersByQuestion = collect($answers)->keyBy(fn (array $answer) => (int) $answer['question_id']);
+        $details = [];
+        $score = 0;
+
+        foreach ($quiz->questions as $question) {
+            $answer = $answersByQuestion->get($question->id);
+            $chosenOption = $question->options->firstWhere('id', (int) $answer['option_id']);
+
+            if ($chosenOption === null) {
+                $answerIndex = array_search($question->id, $providedQuestionIds, true);
+                throw ValidationException::withMessages([
+                    "answers.{$answerIndex}.option_id" => 'Вариант ответа не принадлежит вопросу.',
+                ]);
+            }
+
+            $correctOption = $question->options->firstWhere('is_correct', true);
+            $isCorrect = $chosenOption->is_correct;
+            if ($isCorrect) {
+                $score++;
+            }
+
+            $details[] = [
+                'question_id' => $question->id,
+                'correct_option_id' => $correctOption->id,
+                'chosen_option_id' => $chosenOption->id,
+                'is_correct' => $isCorrect,
+            ];
+        }
+
+        return response()->json([
+            'score' => $score,
+            'total' => count($questionIds),
+            'details' => $details,
+        ]);
+    }
+
     public function index(Request $request)
     {
         return QuizResource::collection($request->user()->quizzes()->latest()->get());
