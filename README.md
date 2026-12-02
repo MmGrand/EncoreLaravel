@@ -52,10 +52,12 @@ CI запускает backend-тесты с отдельной базой Postgr
 
 ## API
 
-- `POST /api/register`, `POST /api/login`, `POST /api/logout`, `GET /api/user`
-- `GET /api/quizzes`, `POST /api/quizzes`, `GET|PUT|DELETE /api/quizzes/{id}`
-- `GET /api/quizzes/{id}/play`, `POST /api/quizzes/{id}/attempts`
-- `POST /api/quizzes/{id}/questions/{questionId}/answer` — проверка ответа или таймаута
-- `POST /api/audio/upload-url`, `POST /api/audio/playback-url`
+Интерактивная API-документация для разработчиков доступна на backend по адресу
+`http://localhost:8000/docs` только при `APP_ENV=local`. Исходная спецификация
+OpenAPI: [docs/openapi.yaml](docs/openapi.yaml).
 
-Frontend и API в production должны находиться на одном сайте, использовать HTTPS и корректные настройки Sanctum и CORS.
+API использует сессионную авторизацию Laravel Sanctum. Перед запросами из
+браузера получите CSRF cookie через `/sanctum/csrf-cookie` и отправляйте cookies
+вместе с заголовком `X-XSRF-TOKEN`. В production frontend и API должны
+находиться на одном сайте, использовать HTTPS и корректные настройки Sanctum и
+CORS.
