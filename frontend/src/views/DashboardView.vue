@@ -17,28 +17,34 @@ async function signOut(): Promise<void> {
     errorMessage.value = 'Не удалось выйти. Проверьте подключение и повторите попытку.'
   }
 }
+
 </script>
 
 <template>
-  <section class="rounded-3xl bg-white p-7 shadow-xl shadow-slate-900/5 sm:p-10">
-    <div class="flex flex-col justify-between gap-6 sm:flex-row sm:items-start">
+  <section class="page-stack">
+    <div class="page-heading">
       <div>
-        <p class="text-sm font-semibold text-violet-700">Личный кабинет</p>
-        <h1 class="mt-2 text-3xl font-semibold tracking-tight text-slate-950">Привет, {{ auth.user?.name }}</h1>
-        <p class="mt-2 max-w-xl text-slate-500">Основа приложения готова. Следующим этапом добавим аудиоредактор и загрузку фрагментов.</p>
+        <p class="eyebrow">Личный кабинет / Encore</p>
+        <h1 class="page-title">Привет, {{ auth.user?.name }}</h1>
+        <p class="page-description">Здесь начинается ваш следующий музыкальный квиз.</p>
       </div>
-      <button type="button" class="rounded-xl border border-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-violet-300 hover:text-violet-800" @click="signOut">
+      <button type="button" class="button button-secondary" @click="signOut">
         Выйти
       </button>
     </div>
 
-    <p v-if="errorMessage" role="alert" class="mt-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+    <p v-if="errorMessage" role="alert" class="notice notice-error">
       {{ errorMessage }}
     </p>
 
-    <div class="mt-10 rounded-2xl border border-dashed border-slate-300 bg-slate-50 p-8 text-center">
-      <p class="font-semibold text-slate-800">Пока здесь пусто</p>
-      <p class="mt-1 text-sm text-slate-500">Создание квизов появится на следующем этапе.</p>
+    <div class="panel">
+      <p class="eyebrow">Ваша коллекция</p>
+      <h2 class="section-title mt-3">Музыка, из которой получаются вопросы</h2>
+      <p class="page-description">Создавайте квизы, добавляйте аудиофрагменты и редактируйте варианты ответов.</p>
+      <div class="editor-actions mt-6">
+        <RouterLink :to="{ name: 'quizzes' }" class="button button-primary">Мои квизы</RouterLink>
+        <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary">Создать квиз</RouterLink>
+      </div>
     </div>
   </section>
 </template>

@@ -30,7 +30,7 @@ class AuthController extends Controller
     {
         if (! Auth::attempt($request->validated())) {
             throw ValidationException::withMessages([
-                'email' => ['The provided credentials are incorrect.'],
+                'email' => [__('auth.failed')],
             ]);
         }
 

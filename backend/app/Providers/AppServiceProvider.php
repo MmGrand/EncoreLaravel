@@ -23,5 +23,10 @@ class AppServiceProvider extends ServiceProvider
     public function boot(): void
     {
         RateLimiter::for('auth', fn (Request $request) => Limit::perMinute(10)->by($request->ip()));
+        RateLimiter::for(
+            'audio-url',
+            fn (Request $request) => Limit::perMinute(20)
+                ->by((string) ($request->user()?->getAuthIdentifier() ?? $request->ip()))
+        );
     }
 }

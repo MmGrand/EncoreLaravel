@@ -1,0 +1,90 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Http\Requests\QuizAttemptRequest;
+use App\Http\Requests\QuizQuestionAnswerRequest;
+use App\Http\Requests\QuizRequest;
+use App\Http\Resources\QuizPlayResource;
+use App\Http\Resources\QuizResource;
+use App\Services\QuizAttemptEvaluator;
+use App\Services\QuizWriter;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\ValidationException;
+
+class QuizController extends Controller
+{
+    public function play(Request $request, int $id): QuizPlayResource
+    {
+        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
+        Gate::authorize('view', $quiz);
+
+        return new QuizPlayResource($quiz);
+    }
+
+    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        Gate::authorize('view', $quiz);
+        $question = $quiz->questions()->findOrFail($questionId);
+        $optionId = $request->validated()['option_id'];
+        if ($optionId !== null && ! $question->options()->whereKey($optionId)->exists()) {
+            throw ValidationException::withMessages([
+                'option_id' => 'Вариант ответа не принадлежит вопросу.',
+            ]);
+        }
+
+        $correctOption = $question->options()->where('is_correct', true)->firstOrFail();
+
+        return response()->json(['correct_option_id' => $correctOption->id]);
+    }
+
+    public function attempt(QuizAttemptRequest $request, int $id, QuizAttemptEvaluator $evaluator): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
+        Gate::authorize('view', $quiz);
+
+        return response()->json($evaluator->evaluate($quiz, $request->validated()['answers']));
+    }
+
+    public function index(Request $request)
+    {
+        return QuizResource::collection($request->user()->quizzes()->latest()->get());
+    }
+
+    public function show(Request $request, int $id): QuizResource
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        Gate::authorize('view', $quiz);
+
+        return new QuizResource($quiz->load('questions.options'));
+    }
+
+    public function store(QuizRequest $request, QuizWriter $writer): JsonResponse
+    {
+        $quiz = $writer->create($request->user(), $request->validated());
+
+        return (new QuizResource($quiz->load('questions.options')))->response()->setStatusCode(201);
+    }
+
+    public function update(QuizRequest $request, int $id, QuizWriter $writer): QuizResource
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        Gate::authorize('update', $quiz);
+        $quiz = $writer->update($request->user(), $quiz, $request->validated());
+
+        return new QuizResource($quiz->load('questions.options'));
+    }
+
+    public function destroy(Request $request, int $id, QuizWriter $writer): JsonResponse
+    {
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        Gate::authorize('delete', $quiz);
+        $writer->delete($request->user(), $quiz);
+
+        return response()->json(null, 204);
+    }
+}

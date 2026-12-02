@@ -1,10 +1,10 @@
 # Encore
 
-Encore — SPA для создания музыкальных квизов. Frontend и API являются отдельными приложениями в `frontend/` и `backend/`; PostgreSQL и MinIO поднимаются локально через Docker Compose.
+Encore — приложение для создания музыкальных квизов на Laravel и Vue.
 
 ## Локальный запуск
 
-Требуются Docker Desktop с Compose и Node.js 22.12+ для запуска frontend вне Docker.
+Требуется Docker с Compose.
 
 1. Создать локальные конфиги:
 
@@ -13,42 +13,51 @@ Encore — SPA для создания музыкальных квизов. Fron
    Copy-Item backend\.env.example backend\.env
    ```
 
-   Заменить значения паролей в корневом `.env` и `backend\.env` так, чтобы `DB_PASSWORD` совпадал с `POSTGRES_PASSWORD`.
+   Задать пароли PostgreSQL и MinIO в корневом `.env`.
 
 2. Собрать образы и сгенерировать ключ Laravel:
 
    ```powershell
    docker compose build
    docker compose run --rm api php artisan key:generate
+   docker compose up -d
    ```
 
-3. Запустить сервисы:
+- Приложение: http://localhost:5173
+- API: http://localhost:8000
+- MinIO Console: http://localhost:9001
 
-   ```powershell
-   docker compose up
-   ```
+API применяет миграции при запуске. Для загрузки в MinIO API использует внутренний `AWS_ENDPOINT`, а браузер — публичный `AWS_PUBLIC_ENDPOINT`; оба адреса должны указывать на одно хранилище.
 
-   - SPA: http://localhost:5173
-   - API: http://localhost:8000
-   - MinIO Console: http://localhost:9001
-   - PostgreSQL: localhost:5432
+Локально очистку неиспользуемых аудиофайлов можно запустить вручную:
 
-   API контейнер применяет миграции при старте. MinIO credentials задаются корневым `.env`; не используйте их вне локальной разработки.
+```powershell
+docker compose exec api php artisan audio:cleanup
+```
+
+Для автоматической очистки в production необходимо запускать `php artisan schedule:run` каждую минуту, например через cron.
 
 ## Проверки
 
+Для backend-тестов нужна отдельная база PostgreSQL: тесты очищают её таблицы. Создайте её один раз и укажите имя, заканчивающееся на `_test`:
+
 ```powershell
-docker compose run --rm -e APP_ENV=testing api php artisan test
-Set-Location frontend
-npm ci
-npm test
-npm run build
+docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" encore_test'
+docker compose run --rm -e TEST_DB_DATABASE=encore_test api php artisan test
+docker compose exec frontend npm test
+docker compose exec frontend npm run build
 ```
 
-Для разработки вне Docker backend требует PHP 8.3+ и Composer; frontend — Node.js 22.12+.
+CI запускает backend-тесты с отдельной базой PostgreSQL, frontend-тесты и сборку при push в `main` и `develop`, а также при создании и обновлении pull request. CI не выполняет деплой.
 
-В production frontend и API должны быть на одном site (обычно отдельных поддоменах) для Sanctum cookie-аутентификации; включить HTTPS и `SESSION_SECURE_COOKIE=true`, задать реальные `FRONTEND_ORIGINS` и `SANCTUM_STATEFUL_DOMAINS`.
+## API
 
-## Реализация
+Интерактивная API-документация для разработчиков доступна на backend по адресу
+`http://localhost:8000/docs` только при `APP_ENV=local`. Исходная спецификация
+OpenAPI: [docs/openapi.yaml](docs/openapi.yaml).
 
-Функциональность добавляется итерациями по `tz.md`. Сейчас реализуется только этап 1: каркас приложений, Sanctum SPA-аутентификация и тесты. Переход к следующему этапу — после подтверждения.
+API использует сессионную авторизацию Laravel Sanctum. Перед запросами из
+браузера получите CSRF cookie через `/sanctum/csrf-cookie` и отправляйте cookies
+вместе с заголовком `X-XSRF-TOKEN`. В production frontend и API должны
+находиться на одном сайте, использовать HTTPS и корректные настройки Sanctum и
+CORS.

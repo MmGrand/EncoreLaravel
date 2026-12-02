@@ -1,0 +1,379 @@
+<script setup lang="ts">
+import axios from 'axios'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
+import draggable from 'vuedraggable'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import QuestionCard from '../components/QuestionCard.vue'
+import { api } from '../lib/api'
+import { useConfirm } from '../lib/confirm'
+import { deleteDraft, newQuestion, readDraft, useQuizDraft, writeDraft, type QuizDraft } from '../lib/quizDraft'
+import { useAuthStore } from '../stores/auth'
+import { useQuizStore, type QuizQuestion } from '../stores/quiz'
+
+const route = useRoute()
+const router = useRouter()
+const store = useQuizStore()
+const auth = useAuthStore()
+const { title, description, questions, serverUpdatedAt, populate, snapshot, restore } = useQuizDraft()
+const loading = ref(false)
+const ready = ref(false)
+const saving = ref(false)
+const processing = ref(false)
+const audioDirty = ref(false)
+const error = ref('')
+const draftError = ref('')
+const saved = ref(false)
+const activeKey = ref<string | null>(null)
+const pendingDraft = ref<QuizDraft | null>(null)
+const draftConflict = ref(false)
+const reorderMessage = ref('')
+const titleInput = ref<HTMLInputElement | null>(null)
+const descriptionInput = ref<HTMLTextAreaElement | null>(null)
+const errorNotice = ref<HTMLElement | null>(null)
+const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+let quizId: number | undefined
+let draftKey = ''
+let timer: ReturnType<typeof setTimeout> | undefined
+let writesInProgress = 0
+let pendingWrite = false
+let suspendWrites = true
+let writeQueue: Promise<void> = Promise.resolve()
+
+const activeIndex = computed(() => questions.value.findIndex((item) => item.key === activeKey.value))
+const activeQuestion = computed(() => questions.value[activeIndex.value])
+const titleInvalid = computed(() => error.value === 'Укажите название квиза.' || error.value.startsWith('Название квиза не должно'))
+const descriptionInvalid = computed(() => error.value.startsWith('Описание квиза не должно'))
+
+function keyFor(id?: number): string {
+  return `${auth.user?.id}:quiz:${id ?? 'new'}`
+}
+
+function queueDraft(): void {
+  if (suspendWrites || !draftKey) return
+  pendingWrite = true
+  clearTimeout(timer)
+  timer = setTimeout(() => { void flushDraft() }, 300)
+}
+
+function flushDraft(): Promise<void> {
+  clearTimeout(timer)
+  if (!pendingWrite || suspendWrites) return writeQueue
+  pendingWrite = false
+  const data = snapshot()
+  const key = draftKey
+  writesInProgress += 1
+  writeQueue = writeQueue.then(async () => {
+    try {
+      await writeDraft(key, data)
+      draftError.value = ''
+    } catch {
+      draftError.value = 'Не удалось сохранить черновик в браузере. Восстановление изменений не гарантировано.'
+    }
+  }).finally(() => { writesInProgress -= 1 })
+  return writeQueue
+}
+
+watch([title, description, questions], () => {
+  saved.value = false
+  queueDraft()
+}, { deep: true, flush: 'sync' })
+
+onMounted(async () => {
+  if (!auth.user) {
+    error.value = 'Не удалось определить пользователя для сохранения черновика.'
+    return
+  }
+  if (route.params.id) {
+    const id = Number(route.params.id)
+    if (!Number.isSafeInteger(id) || id < 1) {
+      error.value = 'Некорректный адрес квиза.'
+      return
+    }
+    quizId = id
+    loading.value = true
+    try {
+      populate(await store.load(id))
+    } catch {
+      error.value = 'Не удалось загрузить квиз.'
+      return
+    } finally {
+      loading.value = false
+    }
+  } else {
+    questions.value = [newQuestion()]
+  }
+  draftKey = keyFor(quizId)
+  try {
+    const draft = await readDraft(draftKey)
+    if (draft) {
+      pendingDraft.value = draft
+      draftConflict.value = !!quizId && draft.serverUpdatedAt !== serverUpdatedAt.value
+      return
+    }
+  } catch {
+    draftError.value = 'Не удалось прочитать черновик в браузере. Восстановление изменений не гарантировано.'
+  }
+  beginEditing()
+})
+
+function beginEditing(): void {
+  pendingDraft.value = null
+  suspendWrites = false
+  ready.value = true
+}
+
+function restoreDraft(): void {
+  if (!pendingDraft.value) return
+  restore(pendingDraft.value)
+  beginEditing()
+}
+
+async function discardDraft(): Promise<void> {
+  try {
+    await deleteDraft(draftKey)
+    beginEditing()
+  } catch {
+    draftError.value = 'Не удалось удалить черновик из браузера.'
+  }
+}
+
+function addQuestion(): void {
+  const item = newQuestion()
+  questions.value.push(item)
+  activeKey.value = item.key
+}
+
+async function returnToList(): Promise<void> {
+  if (processing.value) return
+  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  audioDirty.value = false
+  activeKey.value = null
+}
+
+async function removeQuestion(index: number): Promise<void> {
+  const key = questions.value[index]?.key
+  if (!key || !await requestConfirmation('Удалить вопрос из квиза?')) return
+  const currentIndex = questions.value.findIndex((question) => question.key === key)
+  if (currentIndex !== -1) questions.value.splice(currentIndex, 1)
+}
+
+async function moveQuestion(index: number, direction: -1 | 1): Promise<void> {
+  const target = index + direction
+  if (target < 0 || target >= questions.value.length) return
+  const handle = document.activeElement
+  const item = questions.value.splice(index, 1)[0]
+  if (item) {
+    questions.value.splice(target, 0, item)
+    reorderMessage.value = `Вопрос перемещён на позицию ${target + 1}.`
+    await nextTick()
+    if (handle instanceof HTMLElement && handle.isConnected) handle.focus()
+  }
+}
+
+async function uploadAudio(blob: Blob): Promise<string> {
+  const response = await api.post<{ data: { upload_url: string; object_key: string; headers: Record<string, string> } }>(
+    '/audio/upload-url', { size: blob.size, mime_type: 'audio/wav' },
+  )
+  const upload = response.data.data
+  const result = await fetch(upload.upload_url, { method: 'PUT', body: blob, headers: upload.headers })
+  if (!result.ok) throw new Error('Не удалось загрузить аудиофрагмент в хранилище.')
+  return upload.object_key
+}
+
+async function save(): Promise<void> {
+  error.value = ''
+  saved.value = false
+  if (!title.value.trim()) {
+    error.value = 'Укажите название квиза.'
+    await nextTick()
+    titleInput.value?.focus()
+    return
+  }
+  if (title.value.length > 255) {
+    error.value = 'Название квиза не должно превышать 255 символов.'
+    await nextTick()
+    titleInput.value?.focus()
+    return
+  }
+  if (description.value.length > 2000) {
+    error.value = 'Описание квиза не должно превышать 2000 символов.'
+    await nextTick()
+    descriptionInput.value?.focus()
+    return
+  }
+  if (!questions.value.length) {
+    error.value = 'Добавьте хотя бы один вопрос.'
+    await nextTick()
+    errorNotice.value?.focus()
+    return
+  }
+  const invalid = questions.value.findIndex(({ question, audio }) =>
+    !question.text.trim() || (!question.audio_path && !audio) ||
+    question.options.length < 2 || question.options.length > 6 ||
+    question.options.some((option) => !option.text.trim() || option.text.length > 255) ||
+    question.options.filter((option) => option.is_correct).length !== 1,
+  )
+  if (invalid !== -1) {
+    const item = questions.value[invalid]
+    if (item) activeKey.value = item.key
+    error.value = `Проверьте вопрос ${invalid + 1}: заполните текст и варианты, добавьте аудио и выберите один правильный ответ.`
+    await nextTick()
+    errorNotice.value?.focus()
+    return
+  }
+  saving.value = true
+  await flushDraft()
+  try {
+    const payload: QuizQuestion[] = []
+    for (const [index, { question, audio }] of questions.value.entries()) {
+      try {
+        payload.push({ ...question, audio_path: audio ? await uploadAudio(audio) : question.audio_path })
+      } catch {
+        activeKey.value = questions.value[index]?.key ?? null
+        throw new Error(`Не удалось загрузить аудио вопроса ${index + 1}. Проверьте подключение и повторите попытку.`)
+      }
+    }
+    const quiz = await store.save({ title: title.value, description: description.value || null, questions: payload }, quizId)
+    suspendWrites = true
+    pendingWrite = false
+    await writeQueue
+    try {
+      await deleteDraft(draftKey)
+      draftError.value = ''
+    } catch {
+      draftError.value = 'Квиз сохранён, но удалить старый черновик не удалось.'
+    }
+    quizId = quiz.id
+    populate(quiz)
+    draftKey = keyFor(quizId)
+    activeKey.value = null
+    if (route.name === 'quiz-create') {
+      try {
+        await router.replace({ name: 'quiz-edit', params: { id: quiz.id } })
+      } catch {
+        error.value = 'Квиз сохранён, но не удалось перейти на страницу редактирования.'
+      }
+    }
+    suspendWrites = false
+    saved.value = true
+  } catch (caught) {
+    if (axios.isAxiosError(caught) && caught.response?.status === 422) {
+      const errors = caught.response.data.errors as Record<string, string[]> | undefined
+      error.value = errors ? Object.entries(errors).map(([field, messages]) => `${field}: ${messages.join(' ')}`).join(' ') : 'Проверьте данные квиза.'
+      const questionField = errors && Object.keys(errors).find((field) => /^questions\.\d+/.test(field))
+      const index = questionField?.match(/^questions\.(\d+)/)?.[1]
+      if (index !== undefined) activeKey.value = questions.value[Number(index)]?.key ?? null
+    } else if (caught instanceof Error && caught.message.startsWith('Не удалось загрузить аудио вопроса')) {
+      error.value = caught.message
+    } else {
+      error.value = 'Не удалось загрузить аудио или сохранить квиз. Проверьте подключение и повторите попытку.'
+    }
+  } finally {
+    suspendWrites = false
+    saving.value = false
+  }
+}
+
+function beforeUnload(event: BeforeUnloadEvent): void {
+  if (audioDirty.value || processing.value || saving.value || pendingWrite || writesInProgress > 0 || draftError.value) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+
+onBeforeRouteLeave(async () => {
+  if (saving.value || processing.value) {
+    error.value = 'Дождитесь окончания обработки или сохранения.'
+    return false
+  }
+  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return false
+  await flushDraft()
+  if (draftError.value && !await requestConfirmation('Черновик не удалось сохранить. Покинуть редактор и потерять изменения?')) return false
+  return true
+})
+
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => {
+  window.removeEventListener('beforeunload', beforeUnload)
+  clearTimeout(timer)
+})
+</script>
+
+<template>
+  <section class="page-stack">
+    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <div>
+      <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
+      <RouterLink v-else :to="{ name: 'quizzes' }" class="text-link text-sm">← К списку квизов</RouterLink>
+      <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
+      <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и варианты ответа.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
+    </div>
+    <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
+    <p v-if="error" id="quiz-editor-error" ref="errorNotice" role="alert" tabindex="-1" class="notice notice-error">{{ error }}</p>
+    <p v-if="draftError" role="alert" class="notice notice-error">{{ draftError }}</p>
+    <p v-if="saved" role="status" class="notice notice-success">Квиз сохранён.</p>
+    <div v-if="pendingDraft" class="panel space-y-4">
+      <h2 class="section-title">Найден черновик</h2>
+      <p class="muted">Восстановить изменения, сохранённые в этом браузере?</p>
+      <p v-if="draftConflict" class="notice notice-error">Квиз на сервере изменился после создания черновика. Восстановление может перезаписать новые данные.</p>
+      <div class="editor-actions">
+        <button type="button" class="button button-primary" @click="restoreDraft">Восстановить</button>
+        <button type="button" class="button button-secondary" @click="discardDraft">Удалить черновик</button>
+      </div>
+    </div>
+    <form v-if="ready" class="space-y-6" novalidate @submit.prevent="!activeQuestion && save()">
+      <fieldset :disabled="saving || processing" class="space-y-6">
+        <template v-if="activeQuestion">
+          <QuestionCard :key="activeQuestion.key" :question="activeQuestion.question" :number="activeIndex + 1"
+            :audio="activeQuestion.audio" :disabled="saving || processing"
+            @prepared="activeQuestion.audio = $event" @cancel-replacement="activeQuestion.audio = null"
+            @processing="processing = $event" @dirty="audioDirty = $event" />
+          <button type="button" class="button button-secondary" @click="returnToList">К вопросам</button>
+        </template>
+        <template v-else>
+          <div class="panel space-y-5">
+            <h2 class="section-title">О квизе</h2>
+            <label class="field">Название
+              <input ref="titleInput" v-model.trim="title" required maxlength="255" class="input"
+                :aria-invalid="titleInvalid" :aria-describedby="titleInvalid ? 'quiz-editor-error' : undefined" />
+            </label>
+            <label class="field">Описание
+              <textarea ref="descriptionInput" v-model.trim="description" maxlength="2000" class="input"
+                :aria-invalid="descriptionInvalid" :aria-describedby="descriptionInvalid ? 'quiz-editor-error' : undefined" />
+            </label>
+          </div>
+          <div class="panel space-y-4">
+            <div class="page-heading">
+              <h2 class="section-title">Вопросы</h2>
+              <button type="button" class="button button-secondary" @click="addQuestion">Добавить вопрос</button>
+            </div>
+            <p v-if="!questions.length" class="muted">Вопросов пока нет.</p>
+            <p v-else class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
+            <draggable v-model="questions" item-key="key" handle=".question-drag-handle" :animation="150"
+              :disabled="saving || processing" class="space-y-3" @end="reorderMessage = 'Порядок вопросов изменён.'">
+              <template #item="{ element, index }">
+                <div class="panel-raised question-row">
+                  <button type="button" class="question-drag-handle"
+                    :aria-label="`Вопрос ${index + 1}: перетащите или используйте стрелки вверх и вниз для сортировки`"
+                    aria-keyshortcuts="ArrowUp ArrowDown"
+                    @keydown.up.prevent="moveQuestion(index, -1)" @keydown.down.prevent="moveQuestion(index, 1)">⠿</button>
+                  <div class="question-summary">
+                    <p class="eyebrow">Вопрос {{ index + 1 }}</p>
+                    <p class="mt-1">{{ element.question.text || 'Новый вопрос' }}</p>
+                  </div>
+                  <div class="editor-actions">
+                    <button type="button" class="text-link" @click="activeKey = element.key">Редактировать</button>
+                    <button type="button" class="danger-link" @click="removeQuestion(index)">Удалить</button>
+                  </div>
+                </div>
+              </template>
+            </draggable>
+            <p class="sr-only" role="status">{{ reorderMessage }}</p>
+          </div>
+          <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
+        </template>
+      </fieldset>
+    </form>
+  </section>
+</template>

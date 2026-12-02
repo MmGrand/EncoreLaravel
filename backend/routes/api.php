@@ -1,6 +1,8 @@
 <?php
 
+use App\Http\Controllers\Api\AudioController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\QuizController;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -11,8 +13,20 @@ Route::middleware('throttle:auth')->group(function () {
 });
 
 Route::middleware('auth:sanctum')->group(function () {
+    Route::apiResource('quizzes', QuizController::class)->except(['update', 'show', 'destroy']);
+    Route::get('/quizzes/{id}/play', [QuizController::class, 'play']);
+    Route::post('/quizzes/{id}/attempts', [QuizController::class, 'attempt']);
+    Route::post('/quizzes/{id}/questions/{questionId}/answer', [QuizController::class, 'answer']);
+    Route::get('/quizzes/{id}', [QuizController::class, 'show']);
+    Route::put('/quizzes/{id}', [QuizController::class, 'update']);
+    Route::delete('/quizzes/{id}', [QuizController::class, 'destroy']);
     Route::post('/logout', [AuthController::class, 'logout']);
     Route::get('/user', fn (Request $request) => (new UserResource($request->user()))
         ->response()
         ->setStatusCode(200));
+
+    Route::middleware('throttle:audio-url')->group(function () {
+        Route::post('/audio/upload-url', [AudioController::class, 'uploadUrl']);
+        Route::post('/audio/playback-url', [AudioController::class, 'playbackUrl']);
+    });
 });
