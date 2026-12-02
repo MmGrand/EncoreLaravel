@@ -1,0 +1,136 @@
+import { execFileSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { resolve } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { wavFixture } from './audio-fixtures.js'
+
+test('registers, creates, plays, scores, deletes and cleans up a quiz audio object', async ({ page }) => {
+  test.setTimeout(120_000)
+  const suffix = randomUUID()
+  const quizTitle = `E2E квиз ${suffix}`
+  const questionText = `Тестовый аудиофрагмент ${suffix}`
+  const email = `e2e-${suffix}@example.test`
+
+  await page.goto('/register')
+  await page.getByLabel('Имя').fill('E2E Tester')
+  await page.getByLabel('Электронная почта').fill(email)
+  await page.locator('input[name="password"]').fill('local-e2e-password-123')
+  await page.getByLabel('Повторите пароль').fill('local-e2e-password-123')
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
+  await expect(page).toHaveURL('http://localhost:15173/')
+
+  await page.goto('/quizzes/new')
+  await page.getByRole('button', { name: 'Редактировать' }).click()
+  await page.getByLabel('Текст вопроса').fill(questionText)
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'e2e-tone.wav',
+    mimeType: 'audio/wav',
+    buffer: wavFixture(60),
+  })
+  await expect(page.getByRole('button', { name: 'Применить фрагмент' })).toBeVisible({ timeout: 20_000 })
+  await page.getByRole('button', { name: 'Применить фрагмент' }).click()
+  await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')
+  await page.getByRole('textbox', { name: 'Вариант 2' }).fill('Другой ответ')
+  await page.getByRole('button', { name: 'К вопросам' }).first().click()
+  await page.getByLabel('Название').fill(quizTitle)
+
+  const uploadResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/api/audio/upload-url') && response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Сохранить квиз' }).click()
+  const uploadResponse = await uploadResponsePromise
+  expect(uploadResponse.ok()).toBe(true)
+  const uploadUrlPayload = await uploadResponse.json() as { data: { object_key: string } }
+  expect(uploadUrlPayload.data.object_key).toMatch(/^audio\/\d+\/[0-9a-f-]+\.wav$/)
+  await expect(page).toHaveURL(/\/quizzes\/\d+\/edit$/)
+  const quizId = page.url().match(/\/quizzes\/(\d+)\/edit$/)?.[1]
+  if (!quizId) throw new Error('Saved quiz ID was not present in the editor URL.')
+  await expect(page.getByText('Квиз сохранён.', { exact: true })).toBeVisible()
+
+  await page.goto('/quizzes')
+  const quizCard = page.locator('li.quiz-card').filter({ hasText: quizTitle })
+  await expect(quizCard).toBeVisible()
+  await quizCard.getByRole('link', { name: 'Пройти' }).click()
+  await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
+
+  const playbackUrlResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith('/api/audio/playback-url') && response.request().method() === 'POST',
+  )
+  const audioResponsePromise = page.waitForResponse((response) =>
+    response.url().startsWith('http://localhost:19000/') && response.request().method() === 'GET',
+  )
+  await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+  const playbackUrlResponse = await playbackUrlResponsePromise
+  expect(playbackUrlResponse.ok()).toBe(true)
+  const playbackPayload = await playbackUrlResponse.json() as { playback_url: string }
+  const playbackRequest = playbackUrlResponse.request().postDataJSON() as { object_key: string }
+  expect(playbackRequest.object_key).toMatch(/^quiz-audio\/[0-9a-f-]+\.wav$/)
+  const audioResponse = await audioResponsePromise
+  expect(audioResponse.ok()).toBe(true)
+  await expect(page.getByText('ВРЕМЯ НА ОТВЕТ', { exact: true })).toBeVisible()
+
+  await page.locator('.play-options label.play-option').first().click()
+  await expect(page.getByText('Верно!', { exact: true })).toBeVisible()
+  const attemptResponsePromise = page.waitForResponse((response) =>
+    response.url().endsWith(`/api/quizzes/${quizId}/attempts`)
+      && response.request().method() === 'POST',
+  )
+  await page.getByRole('button', { name: 'Посмотреть результат' }).click()
+  const attemptResponse = await attemptResponsePromise
+  expect(attemptResponse.ok()).toBe(true)
+  const attemptResult = await attemptResponse.json() as { score: number; total: number }
+  expect(attemptResult).toMatchObject({ score: 1, total: 1 })
+
+  await page.goto('/quizzes')
+  const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
+  await quizToDelete.getByRole('button', { name: 'Удалить' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Продолжить' }).click()
+  await expect(quizToDelete).toHaveCount(0)
+
+  const root = resolve(process.cwd(), '..')
+  const scheduledDeletion = execFileSync('docker', [
+    'compose',
+    '--project-name', 'encore-e2e',
+    '--file', resolve(root, 'docker-compose.yml'),
+    '--file', resolve(root, 'docker-compose.e2e.yml'),
+    'exec',
+    '--no-TTY',
+    'postgres',
+    'psql',
+    '--username', 'encore_e2e',
+    '--dbname', 'encore_e2e',
+    '--command', `UPDATE audio_deletions SET available_at = NOW() WHERE object_key = '${playbackRequest.object_key}'`,
+  ], { cwd: root, encoding: 'utf8' })
+  expect(scheduledDeletion).toContain('UPDATE 1')
+  execFileSync('docker', [
+    'compose',
+    '--project-name', 'encore-e2e',
+    '--file', resolve(root, 'docker-compose.yml'),
+    '--file', resolve(root, 'docker-compose.e2e.yml'),
+    'exec',
+    '--no-TTY',
+    'api',
+    'php',
+    'artisan',
+    'audio:cleanup',
+  ], { cwd: root, encoding: 'utf8' })
+  const remainingDeletion = execFileSync('docker', [
+    'compose',
+    '--project-name', 'encore-e2e',
+    '--file', resolve(root, 'docker-compose.yml'),
+    '--file', resolve(root, 'docker-compose.e2e.yml'),
+    'exec',
+    '--no-TTY',
+    'postgres',
+    'psql',
+    '--username', 'encore_e2e',
+    '--dbname', 'encore_e2e',
+    '--tuples-only',
+    '--no-align',
+    '--command', `SELECT COUNT(*) FROM audio_deletions WHERE object_key = '${playbackRequest.object_key}'`,
+  ], { cwd: root, encoding: 'utf8' })
+  expect(remainingDeletion.trim()).toBe('0')
+
+  const deletedAudio = await page.request.get(playbackPayload.playback_url)
+  expect(deletedAudio.status()).toBe(404)
+})

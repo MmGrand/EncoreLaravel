@@ -248,6 +248,7 @@ async function save(): Promise<void> {
     populate(quiz)
     draftKey = keyFor(quizId)
     activeKey.value = null
+    saved.value = true
     if (route.name === 'quiz-create') {
       try {
         await router.replace({ name: 'quiz-edit', params: { id: quiz.id } })
@@ -256,7 +257,6 @@ async function save(): Promise<void> {
       }
     }
     suspendWrites = false
-    saved.value = true
   } catch (caught) {
     if (axios.isAxiosError(caught) && caught.response?.status === 422) {
       const errors = caught.response.data.errors as Record<string, string[]> | undefined
@@ -283,7 +283,7 @@ function beforeUnload(event: BeforeUnloadEvent): void {
 }
 
 onBeforeRouteLeave(async () => {
-  if (saving.value || processing.value) {
+  if ((saving.value && !saved.value) || processing.value) {
     error.value = 'Дождитесь окончания обработки или сохранения.'
     return false
   }
