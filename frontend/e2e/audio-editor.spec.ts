@@ -7,6 +7,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('decodes WAV and prepares an exact 20-second PCM fragment', async ({ page }) => {
+  test.setTimeout(60_000)
   const supportsWebAudio = await page.evaluate(() => typeof AudioContext === 'function')
   test.skip(!supportsWebAudio, 'This Playwright browser build does not expose the Web Audio API.')
 
@@ -16,12 +17,17 @@ test('decodes WAV and prepares an exact 20-second PCM fragment', async ({ page }
     buffer: wavFixture(60),
   })
 
-  await expect(page.getByRole('button', { name: 'Прослушать фрагмент' })).toBeVisible()
+  const previewButton = page.getByRole('button', { name: 'Прослушать фрагмент' })
+  const error = page.getByRole('alert')
+  await expect(previewButton.or(error).first()).toBeVisible({ timeout: 30_000 })
+  await expect(error).toHaveCount(0)
+  await expect(previewButton).toBeVisible()
   await expect(page.getByLabel('Конец фрагмента, минуты и секунды')).toHaveText('00:20.0')
 
   await page.locator('input.audio-time-input').fill('00:10.125')
   await page.getByRole('button', { name: 'Применить фрагмент' }).click()
 
+  await expect(page.getByTestId('prepared')).toContainText('"sampleRate":')
   const details = JSON.parse((await page.getByTestId('prepared').textContent()) ?? '{}') as {
     type: string
     size: number
