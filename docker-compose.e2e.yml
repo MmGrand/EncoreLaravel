@@ -1,0 +1,46 @@
+services:
+  api:
+    image: encore-e2e-api
+    environment:
+      APP_KEY: ${E2E_APP_KEY:?Set E2E_APP_KEY}
+      APP_URL: http://localhost:18000
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: encore_e2e
+      DB_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DB_URL: ""
+      FRONTEND_ORIGINS: http://localhost:15173
+      SANCTUM_STATEFUL_DOMAINS: localhost:15173,127.0.0.1:15173,localhost:18000,127.0.0.1:18000
+      SESSION_DOMAIN: localhost
+      SESSION_SECURE_COOKIE: "false"
+      SESSION_SAME_SITE: lax
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      AWS_BUCKET: music-quizzes-e2e
+      AWS_ENDPOINT: http://minio:9000
+      AWS_PUBLIC_ENDPOINT: http://localhost:19000
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+    ports: !override
+      - "18000:8000"
+
+  frontend:
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    environment:
+      VITE_API_URL: http://localhost:18000
+    ports: !override
+      - "15173:5173"
+
+  postgres:
+    environment:
+      POSTGRES_DB: encore_e2e
+    ports: !override
+      - "15432:5432"
+
+  minio:
+    environment:
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:15173
+    ports: !override
+      - "19000:9000"
+      - "19001:9001"
