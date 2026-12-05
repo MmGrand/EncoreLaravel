@@ -29,17 +29,28 @@ In addition, [Laracasts](https://laracasts.com) contains thousands of video tuto
 
 You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
 
-## Agentic Development
+## Local Development with Laravel Boost
 
-Laravel's predictable structure and conventions make it ideal for AI coding agents like Claude Code, Cursor, and GitHub Copilot. Install [Laravel Boost](https://laravel.com/docs/ai) to supercharge your AI workflow:
+Laravel Boost is a development dependency. Start the local stack and enable the `laravel-boost` MCP server from the repository's `.mcp.json` in VS Code. The MCP server runs in the API container and uses the local application environment; do not connect it to production data.
 
-```bash
-composer require laravel/boost --dev
+After updating dependencies, refresh the local image and named vendor volume:
 
-php artisan boost:install
+```powershell
+docker compose build api
+docker compose run --rm --no-deps api composer install
+docker compose up -d api
 ```
 
-Boost provides your agent 15+ tools and skills that help agents build Laravel applications while following best practices.
+## Docker Images
+
+- `Dockerfile.dev` is used by local Docker Compose. It installs development dependencies and serves the API with Artisan.
+- `Dockerfile` builds a PHP-FPM image with `composer install --no-dev`; deploy it behind a FastCGI-capable web server.
+
+Build the production PHP-FPM image with:
+
+```powershell
+docker build -f backend\Dockerfile -t encore-api:latest backend
+```
 
 ## Contributing
 
