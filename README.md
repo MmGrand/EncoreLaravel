@@ -27,6 +27,10 @@ Encore — приложение для создания музыкальных �
 - API: http://localhost:8000
 - MinIO Console: http://localhost:9001
 
+Для Laravel Boost в VS Code запустите API-контейнер и используйте сервер из
+`.mcp.json`. Локальный и production Docker-образы описаны в
+[backend README](backend/README.md).
+
 API применяет миграции при запуске. Для загрузки в MinIO API использует внутренний `AWS_ENDPOINT`, а браузер — публичный `AWS_PUBLIC_ENDPOINT`; оба адреса должны указывать на одно хранилище.
 
 Локально очистку неиспользуемых аудиофайлов можно запустить вручную:

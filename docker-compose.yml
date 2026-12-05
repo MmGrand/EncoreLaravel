@@ -3,6 +3,7 @@ services:
     image: music-quiz-api
     build:
       context: ./backend
+      dockerfile: Dockerfile.dev
     env_file:
       - ./backend/.env
     environment:
