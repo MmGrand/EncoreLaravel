@@ -99,7 +99,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
     'psql',
     '--username', 'encore_e2e',
     '--dbname', 'encore_e2e',
-    '--command', `UPDATE audio_deletions SET available_at = NOW() WHERE object_key = '${playbackRequest.object_key}'`,
+    '--command', `UPDATE audio_deletions SET available_at = NOW() - INTERVAL '1 minute' WHERE object_key = '${playbackRequest.object_key}'`,
   ], { cwd: root, encoding: 'utf8' })
   expect(scheduledDeletion).toContain('UPDATE 1')
   execFileSync('docker', [
