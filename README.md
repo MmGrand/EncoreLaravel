@@ -13,7 +13,7 @@ Encore — приложение для создания музыкальных �
    Copy-Item backend\.env.example backend\.env
    ```
 
-   Задать пароли PostgreSQL и MinIO в корневом `.env`.
+   Задать пароли PostgreSQL, pgAdmin и MinIO в корневом `.env`. При необходимости изменить `PGADMIN_DEFAULT_EMAIL`. Если `.env` уже существует, добавьте в него `PGADMIN_DEFAULT_EMAIL` и `PGADMIN_DEFAULT_PASSWORD` из примера.
 
 2. Собрать образы и сгенерировать ключ Laravel:
 
@@ -26,10 +26,15 @@ Encore — приложение для создания музыкальных �
 - Приложение: http://localhost:5173
 - API: http://localhost:8000
 - MinIO Console: http://localhost:9001
+- pgAdmin: http://127.0.0.1:8080
 
 Для Laravel Boost в VS Code запустите API-контейнер и используйте сервер из
 `.mcp.json`. Локальный и production Docker-образы описаны в
 [backend README](backend/README.md).
+
+В pgAdmin войдите с `PGADMIN_DEFAULT_EMAIL` и `PGADMIN_DEFAULT_PASSWORD` из корневого `.env`. Сервер Encore PostgreSQL уже добавлен; при подключении введите `POSTGRES_PASSWORD`. Учётная запись и сервер создаются только при первой инициализации тома pgAdmin: последующие изменения `.env` не меняют их автоматически. При необходимости измените пароль учётной записи или параметры сервера в интерфейсе pgAdmin.
+
+PostgreSQL также использует `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` для создания базы только при первой инициализации тома. При использовании существующего тома значения в `.env` должны соответствовать уже созданным учётным данным и базе.
 
 API применяет миграции при запуске. Для загрузки в MinIO API использует внутренний `AWS_ENDPOINT`, а браузер — публичный `AWS_PUBLIC_ENDPOINT`; оба адреса должны указывать на одно хранилище.
 

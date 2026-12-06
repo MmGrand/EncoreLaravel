@@ -38,6 +38,10 @@ services:
     ports: !override
       - "15432:5432"
 
+  pgadmin:
+    profiles:
+      - pgadmin
+
   minio:
     environment:
       MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:15173
