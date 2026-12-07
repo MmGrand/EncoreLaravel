@@ -258,6 +258,13 @@ function optionText(questionId: number, optionId: number): string {
           <p class="play-eyebrow">УЗНАЙТЕ МЕЛОДИЮ</p>
           <h3>{{ currentQuestion.text }}</h3>
         </div>
+        <AudioPlayer
+          v-if="!hasAnsweredCurrent"
+          :key="currentQuestion.id"
+          :saved-path="currentQuestion.audio_path"
+          :audio="null"
+          @started="startQuestionTimer"
+        />
       </div>
 
       <p v-if="!timerStarted && !hasAnsweredCurrent" class="muted text-sm">Включите аудио, чтобы выбрать ответ.</p>
@@ -297,15 +304,8 @@ function optionText(questionId: number, optionId: number): string {
       </p>
       <p v-if="revealingAnswer" role="status" class="muted">Загружаем правильный ответ…</p>
       <p v-if="revealError" role="alert" class="notice notice-error">{{ revealError }}</p>
-      <AudioPlayer
-        v-if="!hasAnsweredCurrent"
-        :key="currentQuestion.id"
-        :saved-path="currentQuestion.audio_path"
-        :audio="null"
-        @started="startQuestionTimer"
-      />
       <button
-        v-else-if="revealError"
+        v-if="hasAnsweredCurrent && revealError"
         type="button"
         class="button button-primary play-next"
         @click="revealAnswer"
@@ -313,7 +313,7 @@ function optionText(questionId: number, optionId: number): string {
         Повторить загрузку ответа
       </button>
       <button
-        v-else-if="!revealingAnswer && correctOptionId !== null && currentIndex < quiz.questions.length - 1"
+        v-else-if="hasAnsweredCurrent && !revealingAnswer && correctOptionId !== null && currentIndex < quiz.questions.length - 1"
         type="button"
         class="button button-primary play-next"
         @click="nextQuestion"
@@ -321,7 +321,7 @@ function optionText(questionId: number, optionId: number): string {
         Следующий трек <span aria-hidden="true">→</span>
       </button>
       <button
-        v-else-if="!revealingAnswer && correctOptionId !== null && !error"
+        v-else-if="hasAnsweredCurrent && !revealingAnswer && correctOptionId !== null && !error"
         type="button"
         class="button button-primary play-next"
         :disabled="submitting"
@@ -330,7 +330,7 @@ function optionText(questionId: number, optionId: number): string {
         {{ submitting ? 'Проверяем ответы…' : 'Посмотреть результат' }}
       </button>
       <button
-        v-else-if="error && !result"
+        v-else-if="hasAnsweredCurrent && error && !result"
         type="button"
         class="button button-primary play-next"
         :disabled="submitting"
@@ -338,7 +338,7 @@ function optionText(questionId: number, optionId: number): string {
       >
         {{ submitting ? 'Проверяем ответы…' : 'Повторить отправку' }}
       </button>
-      <p v-else-if="submitting" role="status" class="muted">Проверяем ответы…</p>
+      <p v-else-if="hasAnsweredCurrent && submitting" role="status" class="muted">Проверяем ответы…</p>
 
     </div>
   </section>
@@ -348,7 +348,6 @@ function optionText(questionId: number, optionId: number): string {
 .play-page {
   --play-accent: var(--accent);
   --play-accent-muted: var(--accent-strong);
-  --play-page: var(--page);
   --play-card: var(--surface);
   --play-card-hover: var(--surface-raised);
   --play-border: var(--border);
@@ -372,7 +371,7 @@ function optionText(questionId: number, optionId: number): string {
   padding: clamp(1rem, 4vw, 1.75rem);
   border-color: var(--play-border);
   border-radius: 1.5rem;
-  background: var(--play-page);
+  background: var(--play-card);
 }
 
 .play-question-meta { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
@@ -396,7 +395,7 @@ function optionText(questionId: number, optionId: number): string {
 .play-question-body { display: grid; gap: .9rem; }
 .play-prompt h3 { margin: .4rem 0 0; color: var(--text); font-size: clamp(1.1rem, 4vw, 1.4rem); font-weight: 800; line-height: 1.35; }
 .play-prompt .play-eyebrow { color: var(--play-accent); }
-.play-question-body :deep(.audio-player) { padding: .65rem .8rem; border: 1px solid var(--play-border); border-radius: 1rem; background: var(--play-card); }
+.play-question-body :deep(.audio-player) { background: var(--play-card-hover); }
 .play-question-body :deep(.button-primary) { background: var(--play-accent); color: var(--play-on-accent); }
 .play-question-body :deep(.audio-progress) { accent-color: var(--play-accent); }
 
@@ -411,11 +410,11 @@ function optionText(questionId: number, optionId: number): string {
   padding: .7rem .9rem;
   border: 1px solid var(--play-border);
   border-radius: 1.1rem;
-  background: var(--play-card);
+  background: var(--play-card-hover);
   cursor: pointer;
   transition: background .15s, border-color .15s, transform .15s;
 }
-.play-option:not(.play-option-disabled):hover { transform: translateY(-1px); border-color: var(--play-accent); background: var(--play-card-hover); }
+.play-option:not(.play-option-disabled):hover { transform: translateY(-1px); border-color: var(--play-accent); background: var(--surface-input); }
 .play-option-disabled { cursor: default; }
 .play-options-answered .play-option:not(.play-option-selected):not(.play-option-correct) { opacity: .65; }
 .play-option input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
@@ -432,11 +431,11 @@ function optionText(questionId: number, optionId: number): string {
 .play-next.button-primary { background: var(--play-accent); color: var(--play-on-accent); }
 .play-next.button-primary:hover:not(:disabled) { background: var(--play-accent-muted); }
 
-.play-result { display: grid; gap: 1.25rem; border-color: var(--play-border); background: var(--play-page); }
+.play-result { display: grid; gap: 1.25rem; border-color: var(--play-border); background: var(--play-card); }
 .play-result-heading .play-eyebrow { margin-bottom: .5rem; color: var(--play-accent); }
 .play-result-heading .section-title { margin: 0; color: var(--text); }
 .play-review-list { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
-.play-review-card { display: grid; gap: .45rem; padding: 1rem; border: 1px solid var(--play-border); border-radius: 1rem; background: var(--play-card); }
+.play-review-card { display: grid; gap: .45rem; padding: 1rem; border: 1px solid transparent; border-radius: 1rem; background: var(--play-card-hover); }
 .play-review-card h3, .play-review-card p { margin: 0; overflow-wrap: anywhere; }
 .play-review-card h3 { color: var(--text); font-size: .95rem; }
 .play-answer-correct { color: var(--play-success); font-size: .85rem; font-weight: 700; }

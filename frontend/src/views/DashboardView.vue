@@ -72,16 +72,16 @@ async function signOut(): Promise<void> {
         <button type="button" class="text-link" @click="loadStatistics">Повторить</button>
       </div>
       <template v-else-if="statistics">
-        <dl class="quiz-grid">
-          <div class="panel-raised"><dt class="muted">Квизы</dt><dd class="section-title">{{ statistics.quiz_count }}</dd></div>
-          <div class="panel-raised"><dt class="muted">Прохождения</dt><dd class="section-title">{{ statistics.attempt_count }}</dd></div>
-          <div class="panel-raised"><dt class="muted">Правильные ответы</dt><dd class="section-title">{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd></div>
+        <dl class="dashboard-stats">
+          <div class="dashboard-stat"><dt class="muted">Квизы</dt><dd>{{ statistics.quiz_count }}</dd></div>
+          <div class="dashboard-stat"><dt class="muted">Прохождения</dt><dd>{{ statistics.attempt_count }}</dd></div>
+          <div class="dashboard-stat"><dt class="muted">Правильные ответы</dt><dd>{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd></div>
         </dl>
         <p v-if="!statistics.recent_attempts.length" class="muted">Завершённых прохождений пока нет.</p>
-        <div v-else>
+        <div v-else class="dashboard-recent">
           <h3 class="section-title">Последние прохождения</h3>
-          <ul class="page-stack mt-3">
-            <li v-for="attempt in statistics.recent_attempts" :key="attempt.id" class="panel-raised">
+          <ul>
+            <li v-for="attempt in statistics.recent_attempts" :key="attempt.id" class="dashboard-attempt">
               <RouterLink :to="{ name: 'quiz-attempts', params: { id: attempt.quiz_id } }" class="text-link">{{ attempt.quiz_title }}</RouterLink>
               <p class="muted">{{ attempt.score }} из {{ attempt.total }} · <time :datetime="attempt.created_at">{{ formatDate(attempt.created_at) }}</time></p>
             </li>
@@ -90,14 +90,5 @@ async function signOut(): Promise<void> {
       </template>
     </section>
 
-    <div class="panel">
-      <p class="eyebrow">Ваша коллекция</p>
-      <h2 class="section-title mt-3">Музыка, из которой получаются вопросы</h2>
-      <p class="page-description">Создавайте квизы, добавляйте аудиофрагменты и редактируйте варианты ответов.</p>
-      <div class="editor-actions mt-6">
-        <RouterLink :to="{ name: 'quizzes' }" class="button button-primary">Мои квизы</RouterLink>
-        <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary">Создать квиз</RouterLink>
-      </div>
-    </div>
   </section>
 </template>

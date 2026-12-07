@@ -110,6 +110,7 @@ describe('quiz player', () => {
     vi.mocked(api.post).mockResolvedValue({ data: { correct_option_id: 101 } })
     await mount()
     const option = container.querySelector<HTMLInputElement>('input[type="radio"]')!
+    expect(button('Воспроизвести трек').compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(option.disabled).toBe(true)
     expect(container.textContent).toContain('Включите аудио, чтобы выбрать ответ')
     option.click()

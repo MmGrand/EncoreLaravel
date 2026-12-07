@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../lib/confirm'
@@ -13,6 +13,15 @@ const deleting = ref<number | null>(null)
 const error = ref('')
 const search = ref('')
 const sort = ref<QuizSort>('newest')
+const sortLabels: Record<QuizSort, string> = {
+  newest: 'Сначала новые',
+  oldest: 'Сначала старые',
+  title_asc: 'Название А–Я',
+  title_desc: 'Название Я–А',
+}
+const sortOptions: QuizSort[] = ['newest', 'oldest', 'title_asc', 'title_desc']
+const sortDetails = ref<HTMLDetailsElement | null>(null)
+const sortTrigger = ref<HTMLElement | null>(null)
 const page = ref(1)
 const result = ref<QuizListPage | null>(null)
 const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
@@ -42,8 +51,7 @@ async function load(): Promise<void> {
 watch(() => route.query, (query) => {
   clearTimeout(searchTimer)
   search.value = typeof query.search === 'string' ? query.search.slice(0, 255) : ''
-  const allowed: QuizSort[] = ['newest', 'oldest', 'title_asc', 'title_desc']
-  sort.value = allowed.find((value) => value === query.sort) ?? 'newest'
+  sort.value = sortOptions.find((value) => value === query.sort) ?? 'newest'
   const requestedPage = Number(query.page)
   page.value = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   void load()
@@ -67,9 +75,31 @@ function scheduleSearch(): void {
   searchTimer = setTimeout(() => updateQuery(1), 300)
 }
 
+function closeSort(restoreFocus = false): void {
+  if (!sortDetails.value?.open) return
+  sortDetails.value.open = false
+  if (restoreFocus) sortTrigger.value?.focus()
+}
+
+function selectSort(value: QuizSort): void {
+  sort.value = value
+  closeSort(true)
+  updateQuery(1)
+}
+
+function onSortFocusOut(event: FocusEvent): void {
+  if (!(event.relatedTarget instanceof Node) || !sortDetails.value?.contains(event.relatedTarget)) closeSort()
+}
+
+function onOutsidePointerDown(event: PointerEvent): void {
+  if (event.target instanceof Node && !sortDetails.value?.contains(event.target)) closeSort()
+}
+
+onMounted(() => document.addEventListener('pointerdown', onOutsidePointerDown))
 onBeforeUnmount(() => {
   generation++
   clearTimeout(searchTimer)
+  document.removeEventListener('pointerdown', onOutsidePointerDown)
 })
 
 async function remove(id: number): Promise<void> {
@@ -103,15 +133,23 @@ async function remove(id: number): Promise<void> {
         Поиск по названию
         <input v-model="search" class="input" type="search" maxlength="255" @input="scheduleSearch">
       </label>
-      <label class="field grow">
-        Сортировка
-        <select v-model="sort" class="input" @change="updateQuery(1)">
-          <option value="newest">Сначала новые</option>
-          <option value="oldest">Сначала старые</option>
-          <option value="title_asc">Название А–Я</option>
-          <option value="title_desc">Название Я–А</option>
-        </select>
-      </label>
+      <div class="field grow">
+        <span id="sort-label">Сортировка</span>
+        <details ref="sortDetails" class="sort-dropdown" @keydown.esc.stop="closeSort(true)" @focusout="onSortFocusOut">
+          <summary ref="sortTrigger" class="input sort-trigger" aria-labelledby="sort-label sort-current">
+            <span id="sort-current">{{ sortLabels[sort] }}</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="m6 9 6 6 6-6" />
+            </svg>
+          </summary>
+          <div class="sort-menu" role="group" aria-labelledby="sort-label">
+            <button v-for="option in sortOptions" :key="option" type="button" class="sort-option"
+              :aria-pressed="sort === option" @click="selectSort(option)">
+              {{ sortLabels[option] }} <span v-if="sort === option" aria-hidden="true">✓</span>
+            </button>
+          </div>
+        </details>
+      </div>
     </div>
     <div v-if="error" role="alert" class="notice notice-error">
       {{ error }}
@@ -134,10 +172,12 @@ async function remove(id: number): Promise<void> {
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
         </div>
         <div class="quiz-card-actions">
-          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="text-link">Пройти</RouterLink>
-          <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="text-link">История</RouterLink>
-          <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }" class="text-link">Редактировать</RouterLink>
-          <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
+          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="button button-primary">Пройти</RouterLink>
+          <div class="quiz-card-links">
+            <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="text-link">История</RouterLink>
+            <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }" class="text-link">Редактировать</RouterLink>
+            <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
+          </div>
         </div>
       </li>
     </ul>

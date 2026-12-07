@@ -51,6 +51,49 @@ describe('quiz deletion', () => {
 })
 
 describe('quiz search and pagination', () => {
+  it('selects a sort order and closes the menu on Escape or an outside click', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const load = vi.spyOn(useQuizStore(), 'loadList').mockResolvedValue({
+      data: [], meta: { current_page: 1, last_page: 2, total: 11 },
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/quizzes', name: 'quizzes', component: QuizListView },
+        { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/quizzes?search=музыка&page=2')
+    await router.isReady()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
+    app.mount(container)
+    const details = container.querySelector<HTMLDetailsElement>('.sort-dropdown')!
+    const trigger = details.querySelector<HTMLElement>('summary')!
+    trigger.click()
+    expect(details.open).toBe(true)
+    const options = details.querySelectorAll<HTMLButtonElement>('.sort-option')
+    expect(options[0]?.getAttribute('aria-pressed')).toBe('true')
+    options[1]?.click()
+    await vi.waitFor(() => expect(load).toHaveBeenLastCalledWith('музыка', 'oldest', 1))
+    expect(router.currentRoute.value.query).toMatchObject({ search: 'музыка', sort: 'oldest', page: '1' })
+    expect(details.open).toBe(false)
+    expect(document.activeElement).toBe(trigger)
+    expect(options[1]?.getAttribute('aria-pressed')).toBe('true')
+
+    trigger.click()
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    expect(details.open).toBe(false)
+    expect(document.activeElement).toBe(trigger)
+    trigger.click()
+    document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+    expect(details.open).toBe(false)
+    app.unmount()
+    container.remove()
+  })
+
   it('updates the address, resets the page and ignores an older response', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
