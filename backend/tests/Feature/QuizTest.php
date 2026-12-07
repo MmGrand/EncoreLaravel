@@ -53,6 +53,85 @@ class QuizTest extends TestCase
         Storage::shouldReceive('disk')->with('s3')->andReturn($disk);
     }
 
+    public function test_quiz_list_search_sort_and_pagination_are_scoped_to_owner(): void
+    {
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $this->travelTo(now()->startOfSecond());
+        for ($i = 0; $i < 12; $i++) {
+            $owner->quizzes()->create(['title' => sprintf('Track %02d', $i)]);
+        }
+        $owner->quizzes()->create(['title' => 'Музыка 100%_!']);
+        $other->quizzes()->create(['title' => 'Музыка чужая']);
+        $this->actingAs($owner);
+
+        $this->getJson('/api/quizzes')->assertOk()->assertJsonCount(10, 'data')
+            ->assertJsonPath('meta.total', 13)->assertJsonPath('meta.last_page', 2)
+            ->assertJsonPath('data.0.title', 'Музыка 100%_!');
+        $this->getJson('/api/quizzes?sort=oldest&page=2')->assertOk()->assertJsonCount(3, 'data')
+            ->assertJsonPath('data.0.title', 'Track 10');
+        $filtered = $this->getJson('/api/quizzes?sort=title_asc&search=TRACK')->assertOk()
+            ->assertJsonPath('data.0.title', 'Track 00')->assertJsonPath('meta.total', 12);
+        $this->assertStringContainsString('sort=title_asc', $filtered->json('links.next'));
+        $this->assertStringContainsString('search=TRACK', $filtered->json('links.next'));
+        $this->getJson('/api/quizzes?sort=title_desc&search=track')->assertOk()
+            ->assertJsonPath('data.0.title', 'Track 11');
+        $this->getJson('/api/quizzes?search='.urlencode('мУЗЫКА'))->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('data.0.title', 'Музыка 100%_!');
+        $this->getJson('/api/quizzes?search='.urlencode('%_!'))->assertOk()
+            ->assertJsonCount(1, 'data')->assertJsonPath('meta.total', 1);
+        $this->getJson('/api/quizzes?search='.urlencode('100_'))->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/quizzes?sort=invalid&page=0')->assertUnprocessable()
+            ->assertJsonValidationErrors(['sort', 'page']);
+    }
+
+    public function test_statistics_only_include_owned_quizzes_and_their_saved_attempts(): void
+    {
+        $this->getJson('/api/statistics')->assertUnauthorized();
+        $owner = User::factory()->create();
+        $other = User::factory()->create();
+        $first = $owner->quizzes()->create(['title' => 'Первый']);
+        $second = $owner->quizzes()->create(['title' => 'Второй']);
+        $foreign = $other->quizzes()->create(['title' => 'Чужой']);
+        $this->actingAs($owner)->getJson('/api/statistics')->assertOk()
+            ->assertJsonPath('quiz_count', 2)->assertJsonPath('attempt_count', 0)
+            ->assertJsonPath('correct_percentage', null)->assertJsonCount(0, 'recent_attempts');
+
+        $this->travelTo(now()->startOfSecond());
+        $first->attempts()->create(['score' => 1, 'total' => 2, 'created_at' => now()]);
+        for ($i = 0; $i < 5; $i++) {
+            $second->attempts()->create(['score' => 1, 'total' => 4, 'created_at' => now()]);
+        }
+
+        $foreign->attempts()->create(['score' => 1, 'total' => 1, 'created_at' => now()]);
+        $second->update(['title' => 'Переименован']);
+        $this->getJson('/api/statistics')->assertOk()
+            ->assertJsonPath('quiz_count', 2)->assertJsonPath('attempt_count', 6)
+            ->assertJsonPath('correct_percentage', 27)->assertJsonCount(5, 'recent_attempts')
+            ->assertJsonPath('recent_attempts.0.quiz_title', 'Переименован')
+            ->assertJsonMissingPath('recent_attempts.0.result_snapshot')
+            ->assertJsonMissingPath('recent_attempts.0.answers_hash');
+
+        $second->delete();
+        $this->getJson('/api/statistics')->assertOk()->assertJsonPath('quiz_count', 1)
+            ->assertJsonPath('attempt_count', 1)->assertJsonPath('correct_percentage', 50);
+    }
+
+    public function test_equal_quiz_titles_are_sorted_stably_and_invalid_search_is_rejected(): void
+    {
+        $user = User::factory()->create();
+        $first = $user->quizzes()->create(['title' => 'Повтор']);
+        $second = $user->quizzes()->create(['title' => 'Повтор']);
+        $this->actingAs($user);
+
+        $this->getJson('/api/quizzes?sort=title_asc')->assertOk()
+            ->assertJsonPath('data.0.id', $first->id)->assertJsonPath('data.1.id', $second->id);
+        $this->getJson('/api/quizzes?sort=title_desc')->assertOk()
+            ->assertJsonPath('data.0.id', $second->id)->assertJsonPath('data.1.id', $first->id);
+        $this->getJson('/api/quizzes?search[]=invalid')->assertUnprocessable()
+            ->assertJsonValidationErrors('search');
+    }
+
     public function test_create_update_reorder_delete_and_owner_access(): void
     {
         $this->audioDisk();

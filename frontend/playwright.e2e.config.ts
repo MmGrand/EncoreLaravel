@@ -7,7 +7,7 @@ export default defineConfig({
   workers: 1,
   reporter: 'list',
   use: {
-    baseURL: 'http://localhost:15173',
+    baseURL: `http://localhost:${process.env.E2E_FRONTEND_PORT ?? '15173'}`,
     trace: 'retain-on-failure',
   },
   projects: [

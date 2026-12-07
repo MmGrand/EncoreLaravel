@@ -56,7 +56,7 @@ function formatDate(value: string): string {
         <h1 class="page-title">{{ history?.meta.quiz_title ?? 'Квиз' }}</h1>
         <p class="page-description">Результаты сохраняются на момент прохождения.</p>
       </div>
-      <RouterLink :to="{ name: 'quizzes' }" class="button button-secondary">К списку квизов</RouterLink>
+      <RouterLink :to="{ name: 'quizzes', query: route.query }" class="button button-secondary">К списку квизов</RouterLink>
     </div>
 
     <p v-if="loading" role="status" class="panel muted">Загрузка истории…</p>

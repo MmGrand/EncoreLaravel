@@ -1,9 +1,13 @@
 services:
   api:
-    image: encore-e2e-api
+    image: ${E2E_API_IMAGE:?Set E2E_API_IMAGE}
+    env_file: !reset []
     environment:
+      APP_ENV: local
+      APP_DEBUG: "false"
+      LOG_CHANNEL: stderr
       APP_KEY: ${E2E_APP_KEY:?Set E2E_APP_KEY}
-      APP_URL: http://localhost:18000
+      APP_URL: http://localhost:${E2E_API_PORT:?Set E2E_API_PORT}
       DB_CONNECTION: pgsql
       DB_HOST: postgres
       DB_PORT: 5432
@@ -11,8 +15,8 @@ services:
       DB_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER}
       DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
       DB_URL: ""
-      FRONTEND_ORIGINS: http://localhost:15173
-      SANCTUM_STATEFUL_DOMAINS: localhost:15173,127.0.0.1:15173,localhost:18000,127.0.0.1:18000
+      FRONTEND_ORIGINS: http://localhost:${E2E_FRONTEND_PORT:?Set E2E_FRONTEND_PORT}
+      SANCTUM_STATEFUL_DOMAINS: localhost:${E2E_FRONTEND_PORT},127.0.0.1:${E2E_FRONTEND_PORT},localhost:${E2E_API_PORT},127.0.0.1:${E2E_API_PORT}
       SESSION_DOMAIN: localhost
       SESSION_SECURE_COOKIE: "false"
       SESSION_SAME_SITE: lax
@@ -20,23 +24,27 @@ services:
       AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
       AWS_BUCKET: music-quizzes-e2e
       AWS_ENDPOINT: http://minio:9000
-      AWS_PUBLIC_ENDPOINT: http://localhost:19000
+      AWS_PUBLIC_ENDPOINT: http://localhost:${E2E_MINIO_PORT:?Set E2E_MINIO_PORT}
       AWS_USE_PATH_STYLE_ENDPOINT: "true"
+    volumes:
+      - ./backend/.env.example:/var/www/html/.env:ro
+      - backend_cache:/var/www/html/bootstrap/cache
+      - backend_storage:/var/www/html/storage
     ports: !override
-      - "18000:8000"
+      - "127.0.0.1:${E2E_API_PORT}:8000"
 
   frontend:
-    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0"
+    image: ${E2E_FRONTEND_IMAGE:?Set E2E_FRONTEND_IMAGE}
+    command: npm run dev -- --host 0.0.0.0
     environment:
-      VITE_API_URL: http://localhost:18000
+      VITE_API_URL: http://localhost:${E2E_API_PORT}
     ports: !override
-      - "15173:5173"
+      - "127.0.0.1:${E2E_FRONTEND_PORT}:5173"
 
   postgres:
     environment:
       POSTGRES_DB: encore_e2e
-    ports: !override
-      - "15432:5432"
+    ports: !reset []
 
   pgadmin:
     profiles:
@@ -44,7 +52,10 @@ services:
 
   minio:
     environment:
-      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:15173
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:${E2E_FRONTEND_PORT}
     ports: !override
-      - "19000:9000"
-      - "19001:9001"
+      - "127.0.0.1:${E2E_MINIO_PORT}:9000"
+
+volumes:
+  backend_cache:
+  backend_storage:

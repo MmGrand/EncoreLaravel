@@ -6,6 +6,10 @@ import { wavFixture } from './audio-fixtures.js'
 
 test('registers, creates, plays, scores, deletes and cleans up a quiz audio object', async ({ page }) => {
   test.setTimeout(120_000)
+  const projectName = process.env.E2E_PROJECT_NAME
+  const frontendPort = process.env.E2E_FRONTEND_PORT
+  const minioPort = process.env.E2E_MINIO_PORT
+  if (!projectName || !frontendPort || !minioPort) throw new Error('Run this test through npm run test:e2e.')
   const suffix = randomUUID()
   const quizTitle = `E2E квиз ${suffix}`
   const questionText = `Тестовый аудиофрагмент ${suffix}`
@@ -17,7 +21,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   await page.locator('input[name="password"]').fill('local-e2e-password-123')
   await page.getByLabel('Повторите пароль').fill('local-e2e-password-123')
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
-  await expect(page).toHaveURL('http://localhost:15173/')
+  await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
 
   await page.goto('/quizzes/new')
   await page.getByRole('button', { name: 'Редактировать' }).click()
@@ -48,8 +52,10 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   await expect(page.getByText('Квиз сохранён.', { exact: true })).toBeVisible()
 
   await page.goto('/quizzes')
+  await page.getByLabel('Поиск по названию').fill(suffix)
   const quizCard = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await expect(quizCard).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
   await quizCard.getByRole('link', { name: 'Пройти' }).click()
   await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
 
@@ -57,7 +63,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
     response.url().endsWith('/api/audio/playback-url') && response.request().method() === 'POST',
   )
   const audioResponsePromise = page.waitForResponse((response) =>
-    response.url().startsWith('http://localhost:19000/') && response.request().method() === 'GET',
+    response.url().startsWith(`http://localhost:${minioPort}/`) && response.request().method() === 'GET',
   )
   await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
   const playbackUrlResponse = await playbackUrlResponsePromise
@@ -82,9 +88,14 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   expect(attemptResult).toMatchObject({ score: 1, total: 1 })
 
   await page.getByRole('link', { name: 'История прохождений' }).click()
-  await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts$`))
+  await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts\\?`))
   await expect(page.getByText('Правильных ответов: 1 из 1')).toBeVisible()
 
+  await page.getByRole('link', { name: 'К списку квизов' }).click()
+  await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
+  await page.goto('/')
+  await expect(page.getByText('100%', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: quizTitle })).toBeVisible()
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await quizToDelete.getByRole('button', { name: 'Удалить' }).click()
@@ -94,7 +105,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   const root = resolve(process.cwd(), '..')
   const scheduledDeletion = execFileSync('docker', [
     'compose',
-    '--project-name', 'encore-e2e',
+    '--project-name', projectName,
     '--file', resolve(root, 'docker-compose.yml'),
     '--file', resolve(root, 'docker-compose.e2e.yml'),
     'exec',
@@ -108,7 +119,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   expect(scheduledDeletion).toContain('UPDATE 1')
   execFileSync('docker', [
     'compose',
-    '--project-name', 'encore-e2e',
+    '--project-name', projectName,
     '--file', resolve(root, 'docker-compose.yml'),
     '--file', resolve(root, 'docker-compose.e2e.yml'),
     'exec',
@@ -120,7 +131,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   ], { cwd: root, encoding: 'utf8' })
   const remainingDeletion = execFileSync('docker', [
     'compose',
-    '--project-name', 'encore-e2e',
+    '--project-name', projectName,
     '--file', resolve(root, 'docker-compose.yml'),
     '--file', resolve(root, 'docker-compose.e2e.yml'),
     'exec',
