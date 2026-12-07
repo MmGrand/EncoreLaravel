@@ -64,6 +64,23 @@ export interface QuizAttemptResult {
   details: QuizAttemptDetail[]
 }
 
+export interface QuizAttemptHistory {
+  id: number
+  score: number
+  total: number
+  created_at: string
+}
+
+export interface QuizAttemptHistoryPage {
+  data: QuizAttemptHistory[]
+  meta: {
+    quiz_title: string
+    current_page: number
+    last_page: number
+    total: number
+  }
+}
+
 export interface QuizInput {
   title: string
   description: string | null
@@ -90,8 +107,16 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data.data
   }
 
-  async function submitAttempt(id: number, answers: QuizAttemptAnswer[]): Promise<QuizAttemptResult> {
-    const response = await api.post<QuizAttemptResult>(`/quizzes/${id}/attempts`, { answers })
+  async function submitAttempt(id: number, answers: QuizAttemptAnswer[], idempotencyKey: string): Promise<QuizAttemptResult> {
+    const response = await api.post<QuizAttemptResult>(`/quizzes/${id}/attempts`, {
+      answers,
+      idempotency_key: idempotencyKey,
+    })
+    return response.data
+  }
+
+  async function loadAttempts(id: number, page: number): Promise<QuizAttemptHistoryPage> {
+    const response = await api.get<QuizAttemptHistoryPage>(`/quizzes/${id}/attempts`, { params: { page } })
     return response.data
   }
 
@@ -116,5 +141,5 @@ export const useQuizStore = defineStore('quiz', () => {
     if (current.value?.id === id) current.value = null
   }
 
-  return { quizzes, current, loadList, load, loadForPlay, submitAttempt, checkAnswer, save, remove }
+  return { quizzes, current, loadList, load, loadForPlay, submitAttempt, loadAttempts, checkAnswer, save, remove }
 })

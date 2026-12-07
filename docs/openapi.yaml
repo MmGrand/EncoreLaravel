@@ -319,13 +319,56 @@ paths:
   /api/quizzes/{id}/attempts:
     parameters:
       - $ref: '#/components/parameters/QuizId'
+    get:
+      tags: [Quizzes]
+      operationId: listQuizAttempts
+      summary: История прохождений своего квиза
+      description: Новые прохождения первыми; по 20 записей на страницу.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Страница истории без подробностей ответов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizAttemptHistoryPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    head:
+      tags: [Quizzes]
+      operationId: headQuizAttempts
+      summary: Проверить доступность истории прохождений
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: История доступна; тело ответа отсутствует
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
     post:
       tags: [Quizzes]
       operationId: submitQuizAttempt
       summary: Отправить ответы на квиз
       description: |
         Нужно передать ровно один ответ для каждого вопроса. `option_id: null`
-        означает пропущенный ответ. Результат вычисляется сервером.
+        означает пропущенный ответ. Результат вычисляется и сохраняется сервером.
+        Повтор с тем же `idempotency_key` и теми же ответами возвращает исходный
+        результат без новой записи даже после редактирования квиза. Повтор с тем
+        же ключом и другими ответами возвращает 409. Без ключа каждая успешная
+        отправка сохраняется как отдельное прохождение. История удаляется вместе
+        с квизом; таймер проверяется только на клиенте.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -347,6 +390,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Ключ идемпотентности уже использован для других ответов
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -772,6 +817,10 @@ components:
       type: object
       required: [answers]
       properties:
+        idempotency_key:
+          type: string
+          format: uuid
+          description: Необязательный ключ для безопасного повтора отправки
         answers:
           type: array
           minItems: 1
@@ -787,6 +836,37 @@ components:
                 nullable: true
                 minimum: 1
                 description: ID выбранного варианта или `null` при пропуске
+    QuizAttemptHistoryPage:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [id, score, total, created_at]
+            properties:
+              id:
+                type: integer
+              score:
+                type: integer
+              total:
+                type: integer
+              created_at:
+                type: string
+                format: date-time
+        meta:
+          type: object
+          required: [quiz_title, current_page, last_page, total]
+          properties:
+            quiz_title:
+              type: string
+            current_page:
+              type: integer
+            last_page:
+              type: integer
+            total:
+              type: integer
     CorrectAnswer:
       type: object
       required: [correct_option_id]

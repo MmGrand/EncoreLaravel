@@ -17,6 +17,7 @@ class QuizAttemptRequest extends FormRequest
     public function rules(): array
     {
         return [
+            'idempotency_key' => ['sometimes', 'required', 'uuid'],
             'answers' => ['required', 'array', 'list', 'min:1'],
             'answers.*' => ['required', 'array:question_id,option_id'],
             'answers.*.question_id' => ['required', 'integer', 'min:1', 'distinct'],

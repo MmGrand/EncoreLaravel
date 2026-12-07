@@ -81,6 +81,10 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   const attemptResult = await attemptResponse.json() as { score: number; total: number }
   expect(attemptResult).toMatchObject({ score: 1, total: 1 })
 
+  await page.getByRole('link', { name: 'История прохождений' }).click()
+  await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts$`))
+  await expect(page.getByText('Правильных ответов: 1 из 1')).toBeVisible()
+
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await quizToDelete.getByRole('button', { name: 'Удалить' }).click()

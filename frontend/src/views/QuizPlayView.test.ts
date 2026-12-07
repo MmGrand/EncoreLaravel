@@ -77,6 +77,7 @@ async function mount(waitForLoaded = true): Promise<void> {
     routes: [
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
+      { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
     ],
   })
   await router.push('/quizzes/9/play')
@@ -171,6 +172,7 @@ describe('quiz player', () => {
     button('Посмотреть результат').click()
     await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
       answers: [{ question_id: 11, option_id: 101 }, { question_id: 12, option_id: 202 }],
+      idempotency_key: expect.any(String),
     }))
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
     expect(container.textContent).toContain('Правильный ответ: Верно')
@@ -198,6 +200,30 @@ describe('quiz player', () => {
     expect(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]?.checked).toBe(true)
     expect(container.querySelectorAll<HTMLInputElement>('input[type="radio"]')[1]?.disabled).toBe(true)
     expect(container.textContent).toContain('Повторить отправку')
+    button('Повторить отправку').click()
+    await vi.waitFor(() => {
+      const attempts = vi.mocked(api.post).mock.calls.filter(([url]) => url === '/quizzes/9/attempts')
+      expect(attempts).toHaveLength(2)
+      expect(attempts[0]?.[1]).toEqual(attempts[1]?.[1])
+    })
+    const firstRequest = vi.mocked(api.post).mock.calls.filter(([url]) => url === '/quizzes/9/attempts')[0]?.[1] as { idempotency_key: string }
+    app.unmount()
+    container.remove()
+    await mount()
+    await startAudio()
+    await selectOption(0)
+    await vi.waitFor(() => expect(container.textContent).toContain('Следующий трек'))
+    button('Следующий трек').click()
+    await nextTick()
+    await startAudio()
+    await selectOption(1)
+    await vi.waitFor(() => expect(container.textContent).toContain('Посмотреть результат'))
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => {
+      const attempts = vi.mocked(api.post).mock.calls.filter(([url]) => url === '/quizzes/9/attempts')
+      expect(attempts).toHaveLength(3)
+      expect(attempts[2]?.[1]).toMatchObject({ idempotency_key: expect.not.stringMatching(firstRequest.idempotency_key) })
+    })
   })
 
   it('shows the correct answer after timeout and waits for navigation', async () => {
@@ -252,6 +278,7 @@ describe('quiz player', () => {
 
     expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
       answers: [{ question_id: 11, option_id: null }, { question_id: 12, option_id: null }],
+      idempotency_key: expect.any(String),
     })
     expect(container.textContent).toContain('Правильных ответов: 0 из 2')
     expect(container.textContent).toContain('Время вышло — ответ не выбран.')

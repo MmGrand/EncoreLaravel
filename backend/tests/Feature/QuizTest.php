@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AudioUploadIntent;
+use App\Models\QuizAttempt;
 use App\Models\User;
 use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -222,6 +223,7 @@ class QuizTest extends TestCase
                 ['question_id' => $second['id'], 'option_id' => $first['options'][0]['id']],
             ],
         ])->assertUnprocessable();
+        $this->assertDatabaseCount('quiz_attempts', 0);
 
         $this->postJson('/api/quizzes/'.$quiz['id'].'/attempts', [
             'answers' => [
@@ -246,6 +248,86 @@ class QuizTest extends TestCase
         $this->actingAs(User::factory()->create())
             ->postJson('/api/quizzes/'.$quiz['id'].'/attempts', ['answers' => $answers])
             ->assertNotFound();
+    }
+
+    public function test_attempt_retry_is_idempotent_after_quiz_changes_and_history_is_deleted_with_quiz(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/history.wav');
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/history.wav'))->assertCreated()->json('data');
+        $question = $quiz['questions'][0];
+        $url = '/api/quizzes/'.$quiz['id'].'/attempts';
+        $request = [
+            'idempotency_key' => 'f0506d6c-c35a-49e1-9ae3-e67ef6885405',
+            'answers' => [['question_id' => $question['id'], 'option_id' => $question['options'][0]['id']]],
+        ];
+        $original = $this->postJson($url, $request)->assertOk()->assertJsonPath('score', 1)->json();
+        $this->postJson($url, $request)->assertOk()->assertExactJson($original);
+        $this->assertDatabaseCount('quiz_attempts', 1);
+
+        $update = ['title' => 'Changed', 'questions' => $quiz['questions']];
+        $update['questions'][0]['options'][0]['is_correct'] = false;
+        $update['questions'][0]['options'][1]['is_correct'] = true;
+        $this->putJson('/api/quizzes/'.$quiz['id'], $update)->assertOk();
+        $this->postJson($url, $request)->assertOk()->assertExactJson($original);
+        $changed = $request;
+        $changed['answers'][0]['option_id'] = $question['options'][1]['id'];
+        $this->postJson($url, $changed)->assertStatus(409);
+        $this->assertDatabaseCount('quiz_attempts', 1);
+
+        $changed['idempotency_key'] = '8fc15c50-73fd-48ef-9ca4-397ced1fda23';
+        $this->postJson($url, $changed)->assertOk()->assertJsonPath('score', 1);
+        unset($request['idempotency_key']);
+        $this->postJson($url, $request)->assertOk()->assertJsonPath('score', 0);
+        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 3)
+            ->assertJsonPath('data.2.score', 1)->assertJsonMissingPath('data.2.result_snapshot');
+
+        $this->deleteJson('/api/quizzes/'.$quiz['id'])->assertNoContent();
+        $this->assertDatabaseCount('quiz_attempts', 0);
+    }
+
+    public function test_attempt_history_is_private_paginated_and_ordered(): void
+    {
+        $this->getJson('/api/quizzes/1/attempts')->assertUnauthorized();
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/history-list.wav');
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/history-list.wav'))->assertCreated()->json('data');
+        $url = '/api/quizzes/'.$quiz['id'].'/attempts';
+        $this->getJson($url)->assertOk()->assertJsonCount(0, 'data');
+
+        $model = $owner->quizzes()->findOrFail($quiz['id']);
+        for ($i = 0; $i < 21; $i++) {
+            $model->attempts()->create(['score' => 1, 'total' => 1, 'created_at' => now()]);
+        }
+        $latest = $model->attempts()->orderByDesc('id')->firstOrFail();
+        $oldest = $model->attempts()->orderBy('id')->firstOrFail();
+        $this->getJson($url)->assertOk()->assertJsonCount(20, 'data')
+            ->assertJsonPath('data.0.id', $latest->id)->assertJsonPath('meta.last_page', 2)
+            ->assertJsonMissingPath('data.0.answers_hash');
+        $this->getJson($url.'?page=2')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $oldest->id);
+        $this->actingAs(User::factory()->create())->getJson($url)->assertNotFound();
+    }
+
+    public function test_failed_attempt_persistence_does_not_return_success(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/history-failure.wav');
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/history-failure.wav'))->assertCreated()->json('data');
+        $question = $quiz['questions'][0];
+        QuizAttempt::creating(fn () => throw new \RuntimeException('Simulated persistence failure'));
+
+        try {
+            $this->postJson('/api/quizzes/'.$quiz['id'].'/attempts', [
+                'answers' => [['question_id' => $question['id'], 'option_id' => $question['options'][0]['id']]],
+            ])->assertInternalServerError();
+            $this->assertDatabaseCount('quiz_attempts', 0);
+        } finally {
+            QuizAttempt::flushEventListeners();
+        }
     }
 
     public function test_replacement_schedules_old_audio_for_cleanup(): void
