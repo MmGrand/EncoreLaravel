@@ -144,22 +144,78 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
 
+  /api/statistics:
+    get:
+      tags: [Quizzes]
+      operationId: getStatistics
+      summary: Получить сводку собственных квизов и прохождений
+      description: |
+        Процент округляется до целого и вычисляется по суммарному числу
+        правильных ответов и вопросов. При отсутствии попыток он равен null.
+        Отображаются пять последних попыток с текущими названиями квизов;
+        история удалённого квиза не учитывается.
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Личная статистика
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizStatistics'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    head:
+      tags: [Quizzes]
+      operationId: headStatistics
+      summary: Проверить доступность статистики
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Статистика доступна; тело ответа отсутствует
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+
   /api/quizzes:
     get:
       tags: [Quizzes]
       operationId: listQuizzes
       summary: Получить список своих квизов
+      description: |
+        Страница содержит не более 10 квизов. Название ищется как буквальная
+        подстрока без учёта регистра. Порядок названий зависит от collation базы.
       security:
         - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [newest, oldest, title_asc, title_desc]
+            default: newest
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
       responses:
         '200':
-          description: Список квизов, от новых к старым
+          description: Страница списка квизов
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/QuizCollectionEnvelope'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
     head:
       tags: [Quizzes]
       operationId: headQuizzes
@@ -711,12 +767,62 @@ components:
           $ref: '#/components/schemas/QuizForPlay'
     QuizCollectionEnvelope:
       type: object
-      required: [data]
+      required: [data, links, meta]
       properties:
         data:
           type: array
           items:
             $ref: '#/components/schemas/Quiz'
+        links:
+          type: object
+          description: Ссылки Laravel на страницы
+        meta:
+          type: object
+          required: [current_page, last_page, per_page, total]
+          properties:
+            current_page:
+              type: integer
+            last_page:
+              type: integer
+            per_page:
+              type: integer
+              enum: [10]
+            total:
+              type: integer
+
+    QuizStatistics:
+      type: object
+      required: [quiz_count, attempt_count, correct_percentage, recent_attempts]
+      properties:
+        quiz_count:
+          type: integer
+        attempt_count:
+          type: integer
+        correct_percentage:
+          type: integer
+          nullable: true
+          minimum: 0
+          maximum: 100
+        recent_attempts:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [id, quiz_id, quiz_title, score, total, created_at]
+            properties:
+              id:
+                type: integer
+              quiz_id:
+                type: integer
+              quiz_title:
+                type: string
+              score:
+                type: integer
+              total:
+                type: integer
+              created_at:
+                type: string
+                format: date-time
 
     OptionInput:
       type: object

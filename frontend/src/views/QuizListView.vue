@@ -1,23 +1,75 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { useConfirm } from '../lib/confirm'
-import { useQuizStore } from '../stores/quiz'
+import { useQuizStore, type QuizListPage, type QuizSort } from '../stores/quiz'
 
 const store = useQuizStore()
+const route = useRoute()
+const router = useRouter()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
 const error = ref('')
+const search = ref('')
+const sort = ref<QuizSort>('newest')
+const page = ref(1)
+const result = ref<QuizListPage | null>(null)
 const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+let generation = 0
+let searchTimer: ReturnType<typeof setTimeout> | undefined
 
-onMounted(async () => {
+async function load(): Promise<void> {
+  const currentGeneration = ++generation
+  loading.value = true
+  error.value = ''
   try {
-    await store.loadList()
+    const response = await store.loadList(search.value.trim(), sort.value, page.value)
+    if (generation !== currentGeneration) return
+    if (page.value > response.meta.last_page) {
+      await router.replace({ query: { ...route.query, page: String(response.meta.last_page) } })
+      return
+    }
+    result.value = response
+    store.quizzes = response.data
   } catch {
-    error.value = 'Не удалось загрузить список квизов.'
+    if (generation === currentGeneration) error.value = 'Не удалось загрузить список квизов. Попробуйте ещё раз.'
   } finally {
-    loading.value = false
+    if (generation === currentGeneration) loading.value = false
   }
+}
+
+watch(() => route.query, (query) => {
+  clearTimeout(searchTimer)
+  search.value = typeof query.search === 'string' ? query.search.slice(0, 255) : ''
+  const allowed: QuizSort[] = ['newest', 'oldest', 'title_asc', 'title_desc']
+  sort.value = allowed.find((value) => value === query.sort) ?? 'newest'
+  const requestedPage = Number(query.page)
+  page.value = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
+  void load()
+}, { immediate: true })
+
+function updateQuery(nextPage: number): void {
+  clearTimeout(searchTimer)
+  const nextSearch = search.value.trim()
+  const query = { search: nextSearch || undefined, sort: sort.value, page: String(nextPage) }
+  if (route.query.search === query.search && route.query.sort === query.sort && route.query.page === query.page) {
+    void load()
+  } else {
+    void router.replace({ query })
+  }
+}
+
+function scheduleSearch(): void {
+  generation++
+  loading.value = true
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => updateQuery(1), 300)
+}
+
+onBeforeUnmount(() => {
+  generation++
+  clearTimeout(searchTimer)
 })
 
 async function remove(id: number): Promise<void> {
@@ -26,6 +78,7 @@ async function remove(id: number): Promise<void> {
   error.value = ''
   try {
     await store.remove(id)
+    await load()
   } catch {
     error.value = 'Не удалось удалить квиз. Попробуйте ещё раз.'
   } finally {
@@ -43,16 +96,37 @@ async function remove(id: number): Promise<void> {
         <h1 class="page-title">Мои квизы</h1>
         <p class="page-description">Все ваши музыкальные идеи в одном месте.</p>
       </div>
-      <RouterLink :to="{ name: 'quiz-create' }" class="button button-primary">Создать квиз</RouterLink>
+      <RouterLink :to="{ name: 'quiz-create', query: route.query }" class="button button-primary">Создать квиз</RouterLink>
     </div>
-    <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
+    <div class="panel editor-actions">
+      <label class="field grow">
+        Поиск по названию
+        <input v-model="search" class="input" type="search" maxlength="255" @input="scheduleSearch">
+      </label>
+      <label class="field grow">
+        Сортировка
+        <select v-model="sort" class="input" @change="updateQuery(1)">
+          <option value="newest">Сначала новые</option>
+          <option value="oldest">Сначала старые</option>
+          <option value="title_asc">Название А–Я</option>
+          <option value="title_desc">Название Я–А</option>
+        </select>
+      </label>
+    </div>
+    <div v-if="error" role="alert" class="notice notice-error">
+      {{ error }}
+      <button type="button" class="text-link" @click="load">Повторить</button>
+    </div>
     <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
-    <div v-else-if="!error && !store.quizzes.length" class="panel">
+    <div v-else-if="!error && result && !result.data.length && search.trim()" class="panel">
+      <p class="muted">По вашему запросу квизы не найдены.</p>
+    </div>
+    <div v-else-if="!error && result && !result.data.length" class="panel">
       <h2 class="section-title">У вас пока нет квизов.</h2>
       <p class="page-description">Создайте первый квиз и наполните его музыкой.</p>
-      <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary mt-5">Создать квиз</RouterLink>
+      <RouterLink :to="{ name: 'quiz-create', query: route.query }" class="button button-secondary mt-5">Создать квиз</RouterLink>
     </div>
-    <ul v-else class="quiz-grid">
+    <ul v-else-if="!error && result" class="quiz-grid">
       <li v-for="quiz in store.quizzes" :key="quiz.id" class="panel quiz-card">
         <div>
           <p class="eyebrow">Квиз</p>
@@ -60,12 +134,17 @@ async function remove(id: number): Promise<void> {
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
         </div>
         <div class="quiz-card-actions">
-          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id } }" class="text-link">Пройти</RouterLink>
-          <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id } }" class="text-link">История</RouterLink>
-          <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id } }" class="text-link">Редактировать</RouterLink>
+          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="text-link">Пройти</RouterLink>
+          <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="text-link">История</RouterLink>
+          <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }" class="text-link">Редактировать</RouterLink>
           <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
         </div>
       </li>
     </ul>
+    <nav v-if="!loading && !error && result && result.meta.last_page > 1" aria-label="Страницы квизов" class="editor-actions">
+      <button type="button" class="button button-secondary" :disabled="page <= 1" @click="updateQuery(page - 1)">Назад</button>
+      <span>Страница {{ result.meta.current_page }} из {{ result.meta.last_page }}</span>
+      <button type="button" class="button button-secondary" :disabled="page >= result.meta.last_page" @click="updateQuery(page + 1)">Далее</button>
+    </nav>
   </section>
 </template>

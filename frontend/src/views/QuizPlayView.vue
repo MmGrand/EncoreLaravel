@@ -198,8 +198,8 @@ function optionText(questionId: number, optionId: number): string {
         </li>
       </ol>
       <div class="editor-actions">
-        <RouterLink :to="{ name: 'quizzes' }" class="button button-primary">К списку квизов</RouterLink>
-        <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id } }" class="button button-secondary">История прохождений</RouterLink>
+        <RouterLink :to="{ name: 'quizzes', query: route.query }" class="button button-primary">К списку квизов</RouterLink>
+        <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
       </div>
     </div>
 

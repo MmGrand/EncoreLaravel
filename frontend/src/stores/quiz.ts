@@ -22,6 +22,31 @@ export interface QuizSummary {
   description: string | null
 }
 
+export type QuizSort = 'newest' | 'oldest' | 'title_asc' | 'title_desc'
+
+export interface QuizListPage {
+  data: QuizSummary[]
+  meta: {
+    current_page: number
+    last_page: number
+    total: number
+  }
+}
+
+export interface QuizStatistics {
+  quiz_count: number
+  attempt_count: number
+  correct_percentage: number | null
+  recent_attempts: Array<{
+    id: number
+    quiz_id: number
+    quiz_title: string
+    score: number
+    total: number
+    created_at: string
+  }>
+}
+
 export interface Quiz extends QuizSummary {
   updated_at?: string
   questions: QuizQuestion[]
@@ -91,9 +116,14 @@ export const useQuizStore = defineStore('quiz', () => {
   const quizzes = ref<QuizSummary[]>([])
   const current = ref<Quiz | null>(null)
 
-  async function loadList(): Promise<void> {
-    const response = await api.get<{ data: QuizSummary[] }>('/quizzes')
-    quizzes.value = response.data.data
+  async function loadList(search: string, sort: QuizSort, page: number): Promise<QuizListPage> {
+    const response = await api.get<QuizListPage>('/quizzes', { params: { search, sort, page } })
+    return response.data
+  }
+
+  async function loadStatistics(): Promise<QuizStatistics> {
+    const response = await api.get<QuizStatistics>('/statistics')
+    return response.data
   }
 
   async function load(id: number): Promise<Quiz> {
@@ -141,5 +171,5 @@ export const useQuizStore = defineStore('quiz', () => {
     if (current.value?.id === id) current.value = null
   }
 
-  return { quizzes, current, loadList, load, loadForPlay, submitAttempt, loadAttempts, checkAnswer, save, remove }
+  return { quizzes, current, loadList, loadStatistics, load, loadForPlay, submitAttempt, loadAttempts, checkAnswer, save, remove }
 })

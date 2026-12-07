@@ -251,7 +251,7 @@ async function save(): Promise<void> {
     saved.value = true
     if (route.name === 'quiz-create') {
       try {
-        await router.replace({ name: 'quiz-edit', params: { id: quiz.id } })
+        await router.replace({ name: 'quiz-edit', params: { id: quiz.id }, query: route.query })
       } catch {
         error.value = 'Квиз сохранён, но не удалось перейти на страницу редактирования.'
       }
@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div>
       <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
-      <RouterLink v-else :to="{ name: 'quizzes' }" class="text-link text-sm">← К списку квизов</RouterLink>
+      <RouterLink v-else :to="{ name: 'quizzes', query: route.query }" class="text-link text-sm">← К списку квизов</RouterLink>
       <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
       <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и варианты ответа.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
     </div>

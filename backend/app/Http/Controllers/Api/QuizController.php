@@ -4,14 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\QuizAttemptRequest;
+use App\Http\Requests\QuizListRequest;
 use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Http\Requests\QuizRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
 use App\Services\QuizAttemptWriter;
+use App\Services\QuizListReader;
 use App\Services\QuizWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -65,9 +68,9 @@ class QuizController extends Controller
         ]);
     }
 
-    public function index(Request $request)
+    public function index(QuizListRequest $request, QuizListReader $reader): AnonymousResourceCollection
     {
-        return QuizResource::collection($request->user()->quizzes()->latest()->get());
+        return QuizResource::collection($reader->paginate($request->user(), $request->validated())->withQueryString());
     }
 
     public function show(Request $request, int $id): QuizResource
