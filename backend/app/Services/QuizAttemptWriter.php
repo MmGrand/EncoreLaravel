@@ -1,0 +1,54 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\User;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+class QuizAttemptWriter
+{
+    public function __construct(private QuizAttemptEvaluator $evaluator) {}
+
+    /**
+     * @param  array{idempotency_key?: string, answers: list<array{question_id: int|string, option_id: int|string|null}>}  $data
+     * @return array{score: int, total: int, details: array<int, array{question_id: int, correct_option_id: int, chosen_option_id: int|null, is_correct: bool}>}
+     */
+    public function submit(User $user, int $id, array $data): array
+    {
+        $answers = array_map(fn (array $answer): array => [
+            'question_id' => (int) $answer['question_id'],
+            'option_id' => $answer['option_id'] === null ? null : (int) $answer['option_id'],
+        ], $data['answers']);
+        $normalized = $answers;
+        usort($normalized, fn (array $a, array $b): int => $a['question_id'] <=> $b['question_id']);
+        $hash = hash('sha256', json_encode($normalized, JSON_THROW_ON_ERROR));
+
+        return DB::transaction(function () use ($user, $id, $data, $answers, $hash): array {
+            $quiz = $user->quizzes()->lockForUpdate()->findOrFail($id);
+            Gate::authorize('view', $quiz);
+            $key = $data['idempotency_key'] ?? null;
+
+            if ($key !== null) {
+                $existing = $quiz->attempts()->where('idempotency_key', $key)->first();
+                if ($existing !== null) {
+                    abort_if($existing->answers_hash !== $hash, 409, 'Этот ключ уже использован для других ответов.');
+
+                    return $existing->result_snapshot;
+                }
+            }
+
+            $result = $this->evaluator->evaluate($quiz->load('questions.options'), $answers);
+            $quiz->attempts()->create([
+                'score' => $result['score'],
+                'total' => $result['total'],
+                'idempotency_key' => $key,
+                'answers_hash' => $key === null ? null : $hash,
+                'result_snapshot' => $key === null ? null : $result,
+                'created_at' => now(),
+            ]);
+
+            return $result;
+        });
+    }
+}

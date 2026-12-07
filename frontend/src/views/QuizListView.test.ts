@@ -20,6 +20,7 @@ describe('quiz deletion', () => {
         { path: '/', component: QuizListView },
         { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
         { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
       ],
     })

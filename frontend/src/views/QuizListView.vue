@@ -21,7 +21,7 @@ onMounted(async () => {
 })
 
 async function remove(id: number): Promise<void> {
-  if (!await requestConfirmation('Удалить квиз и все его вопросы?')) return
+  if (!await requestConfirmation('Удалить квиз, все его вопросы и историю прохождений?')) return
   deleting.value = id
   error.value = ''
   try {
@@ -61,6 +61,7 @@ async function remove(id: number): Promise<void> {
         </div>
         <div class="quiz-card-actions">
           <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id } }" class="text-link">Пройти</RouterLink>
+          <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id } }" class="text-link">История</RouterLink>
           <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id } }" class="text-link">Редактировать</RouterLink>
           <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
         </div>
