@@ -248,15 +248,15 @@ async function save(): Promise<void> {
     populate(quiz)
     draftKey = keyFor(quizId)
     activeKey.value = null
+    saved.value = true
     if (route.name === 'quiz-create') {
       try {
-        await router.replace({ name: 'quiz-edit', params: { id: quiz.id } })
+        await router.replace({ name: 'quiz-edit', params: { id: quiz.id }, query: route.query })
       } catch {
         error.value = 'Квиз сохранён, но не удалось перейти на страницу редактирования.'
       }
     }
     suspendWrites = false
-    saved.value = true
   } catch (caught) {
     if (axios.isAxiosError(caught) && caught.response?.status === 422) {
       const errors = caught.response.data.errors as Record<string, string[]> | undefined
@@ -283,7 +283,7 @@ function beforeUnload(event: BeforeUnloadEvent): void {
 }
 
 onBeforeRouteLeave(async () => {
-  if (saving.value || processing.value) {
+  if ((saving.value && !saved.value) || processing.value) {
     error.value = 'Дождитесь окончания обработки или сохранения.'
     return false
   }
@@ -305,7 +305,7 @@ onBeforeUnmount(() => {
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div>
       <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
-      <RouterLink v-else :to="{ name: 'quizzes' }" class="text-link text-sm">← К списку квизов</RouterLink>
+      <RouterLink v-else :to="{ name: 'quizzes', query: route.query }" class="text-link text-sm">← К списку квизов</RouterLink>
       <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
       <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и варианты ответа.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
     </div>

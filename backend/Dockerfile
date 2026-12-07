@@ -1,7 +1,7 @@
-FROM php:8.5-cli-alpine
+FROM php:8.5-cli-alpine AS dependencies
 
-RUN apk add --no-cache git libpq-dev postgresql-dev sqlite-dev unzip \
-    && docker-php-ext-install pdo_pgsql pdo_sqlite
+RUN apk add --no-cache git libpq-dev postgresql-dev unzip \
+    && docker-php-ext-install pdo_pgsql
 
 COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
@@ -9,8 +9,21 @@ WORKDIR /var/www/html
 
 COPY . .
 
-RUN composer install --no-interaction --prefer-dist
+RUN composer install --no-dev --no-interaction --prefer-dist --optimize-autoloader
 
-EXPOSE 8000
+FROM php:8.5-fpm-alpine
 
-CMD ["php", "artisan", "serve", "--host=0.0.0.0", "--port=8000"]
+RUN apk add --no-cache --virtual .build-deps $PHPIZE_DEPS postgresql-dev \
+    && docker-php-ext-install pdo_pgsql \
+    && apk add --no-cache libpq \
+    && apk del .build-deps
+
+WORKDIR /var/www/html
+
+COPY --from=dependencies /var/www/html /var/www/html
+
+RUN chown -R www-data:www-data storage bootstrap/cache
+
+EXPOSE 9000
+
+CMD ["php-fpm"]

@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { describe, expect, it, vi } from 'vitest'
 import { useQuizStore } from '../stores/quiz'
+import QuizAttemptsView from './QuizAttemptsView.vue'
 import QuizListView from './QuizListView.vue'
 
 describe('quiz deletion', () => {
@@ -12,7 +13,10 @@ describe('quiz deletion', () => {
     setActivePinia(pinia)
     const store = useQuizStore()
     store.quizzes = [{ id: 7, title: 'Квиз', description: null }]
-    vi.spyOn(store, 'loadList').mockResolvedValue()
+    vi.spyOn(store, 'loadList').mockResolvedValue({
+      data: store.quizzes,
+      meta: { current_page: 1, last_page: 1, total: 1 },
+    })
     const remove = vi.spyOn(store, 'remove').mockResolvedValue()
     const router = createRouter({
       history: createMemoryHistory(),
@@ -20,6 +24,7 @@ describe('quiz deletion', () => {
         { path: '/', component: QuizListView },
         { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
         { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
       ],
     })
@@ -40,6 +45,140 @@ describe('quiz deletion', () => {
     await nextTick()
     document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
     await vi.waitFor(() => expect(remove).toHaveBeenCalledWith(7))
+    app.unmount()
+    container.remove()
+  })
+})
+
+describe('quiz search and pagination', () => {
+  it('updates the address, resets the page and ignores an older response', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useQuizStore()
+    let resolveOld!: (value: Awaited<ReturnType<typeof store.loadList>>) => void
+    const old = new Promise<Awaited<ReturnType<typeof store.loadList>>>((resolve) => { resolveOld = resolve })
+    const load = vi.spyOn(store, 'loadList')
+      .mockReturnValueOnce(old)
+      .mockResolvedValueOnce({
+        data: [{ id: 2, title: 'Музыка', description: null }],
+        meta: { current_page: 1, last_page: 2, total: 11 },
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: 3, title: 'Музыка 2', description: null }],
+        meta: { current_page: 2, last_page: 2, total: 11 },
+      })
+      .mockResolvedValueOnce({
+        data: [{ id: 3, title: 'Музыка 2', description: null }],
+        meta: { current_page: 2, last_page: 2, total: 11 },
+      })
+    vi.spyOn(store, 'loadAttempts').mockResolvedValue({
+      data: [], meta: { quiz_title: 'Музыка 2', current_page: 1, last_page: 1, total: 0 },
+    })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/quizzes', name: 'quizzes', component: QuizListView },
+        { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
+        { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/:id/attempts', name: 'quiz-attempts', component: QuizAttemptsView },
+        { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/quizzes?page=2')
+    await router.isReady()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
+    app.mount(container)
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    input.value = 'Музыка'
+    input.dispatchEvent(new Event('input'))
+    await vi.waitFor(() => expect(container.textContent).toContain('Музыка'))
+    expect(load).toHaveBeenLastCalledWith('Музыка', 'newest', 1)
+    expect(router.currentRoute.value.query).toMatchObject({ search: 'Музыка', page: '1' })
+
+    resolveOld({ data: [{ id: 1, title: 'Устаревший', description: null }], meta: { current_page: 2, last_page: 2, total: 11 } })
+    await nextTick()
+    expect(container.textContent).not.toContain('Устаревший')
+    Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Далее'))!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Музыка 2'))
+    expect(router.currentRoute.value.query.page).toBe('2')
+    Array.from(container.querySelectorAll('a')).find((link) => link.textContent === 'История')!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('К списку квизов'))
+    Array.from(container.querySelectorAll('a')).find((link) => link.textContent === 'К списку квизов')!.click()
+    await vi.waitFor(() => expect(load).toHaveBeenLastCalledWith('Музыка', 'newest', 2))
+    expect(router.currentRoute.value.query).toMatchObject({ search: 'Музыка', page: '2' })
+    app.unmount()
+    container.remove()
+  })
+
+  it('returns to the previous page after deleting its last quiz', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useQuizStore()
+    const load = vi.spyOn(store, 'loadList')
+      .mockResolvedValueOnce({ data: [{ id: 11, title: 'Последний', description: null }], meta: { current_page: 2, last_page: 2, total: 11 } })
+      .mockResolvedValueOnce({ data: [], meta: { current_page: 2, last_page: 1, total: 10 } })
+      .mockResolvedValueOnce({ data: [{ id: 1, title: 'Первый', description: null }], meta: { current_page: 1, last_page: 1, total: 10 } })
+    vi.spyOn(store, 'remove').mockResolvedValue()
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/quizzes', name: 'quizzes', component: QuizListView },
+        { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
+        { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
+        { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/quizzes?search=музыка&sort=oldest&page=2')
+    await router.isReady()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
+    app.mount(container)
+    await vi.waitFor(() => expect(container.textContent).toContain('Последний'))
+    container.querySelector<HTMLButtonElement>('button.danger-link')!.click()
+    await nextTick()
+    document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Первый'))
+    expect(load).toHaveBeenLastCalledWith('музыка', 'oldest', 1)
+    expect(router.currentRoute.value.query).toMatchObject({ search: 'музыка', sort: 'oldest', page: '1' })
+    app.unmount()
+    container.remove()
+  })
+
+  it('shows loading and errors, retries and distinguishes empty results from an empty collection', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useQuizStore()
+    let rejectLoad!: (error: Error) => void
+    const pending = new Promise<Awaited<ReturnType<typeof store.loadList>>>((_, reject) => { rejectLoad = reject })
+    vi.spyOn(store, 'loadList')
+      .mockReturnValueOnce(pending)
+      .mockResolvedValue({ data: [], meta: { current_page: 1, last_page: 1, total: 0 } })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/quizzes', name: 'quizzes', component: QuizListView },
+        { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/quizzes?search=несуществующий')
+    await router.isReady()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
+    app.mount(container)
+    expect(container.textContent).toContain('Загрузка…')
+    rejectLoad(new Error('offline'))
+    await vi.waitFor(() => expect(container.textContent).toContain('Не удалось загрузить список'))
+    Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Повторить'))!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('По вашему запросу квизы не найдены'))
+    const input = container.querySelector<HTMLInputElement>('input[type="search"]')!
+    input.value = ''
+    input.dispatchEvent(new Event('input'))
+    await vi.waitFor(() => expect(container.textContent).toContain('У вас пока нет квизов'))
     app.unmount()
     container.remove()
   })

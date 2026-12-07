@@ -3,6 +3,7 @@ services:
     image: music-quiz-api
     build:
       context: ./backend
+      dockerfile: Dockerfile.dev
     env_file:
       - ./backend/.env
     environment:
@@ -70,6 +71,33 @@ services:
     ports:
       - "5432:5432"
 
+  pgadmin:
+    image: dpage/pgadmin4:9.19
+    entrypoint:
+      - /bin/sh
+      - -c
+      - |
+        if [ -z "$$PGADMIN_DEFAULT_EMAIL" ] || [ -z "$$PGADMIN_DEFAULT_PASSWORD" ]; then
+          echo "Set PGADMIN_DEFAULT_EMAIL and PGADMIN_DEFAULT_PASSWORD in the root .env file" >&2
+          exit 1
+        fi
+        /venv/bin/python3 /config/servers.py && exec /entrypoint.sh
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_DEFAULT_EMAIL:-}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_DEFAULT_PASSWORD:-}
+      PGADMIN_DISABLE_POSTFIX: "1"
+      PGADMIN_SERVER_JSON_FILE: /tmp/servers.json
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in the root .env file}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in the root .env file}
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
+      - ./docker/pgadmin/servers.py:/config/servers.py:ro
+    ports:
+      - "127.0.0.1:8080:80"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   minio:
     image: cleanstart/minio:latest@sha256:57cd2dc61c1026901715b25a2cbafbfedf10a6946af76fd821d852388fc19659
     user: "0:0"
@@ -88,4 +116,5 @@ volumes:
   backend_vendor:
   frontend_node_modules:
   postgres_data:
+  pgadmin_data:
   minio_data:

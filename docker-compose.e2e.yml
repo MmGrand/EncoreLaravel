@@ -1,0 +1,61 @@
+services:
+  api:
+    image: ${E2E_API_IMAGE:?Set E2E_API_IMAGE}
+    env_file: !reset []
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "false"
+      LOG_CHANNEL: stderr
+      APP_KEY: ${E2E_APP_KEY:?Set E2E_APP_KEY}
+      APP_URL: http://localhost:${E2E_API_PORT:?Set E2E_API_PORT}
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: encore_e2e
+      DB_USERNAME: ${POSTGRES_USER:?Set POSTGRES_USER}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      DB_URL: ""
+      FRONTEND_ORIGINS: http://localhost:${E2E_FRONTEND_PORT:?Set E2E_FRONTEND_PORT}
+      SANCTUM_STATEFUL_DOMAINS: localhost:${E2E_FRONTEND_PORT},127.0.0.1:${E2E_FRONTEND_PORT},localhost:${E2E_API_PORT},127.0.0.1:${E2E_API_PORT}
+      SESSION_DOMAIN: localhost
+      SESSION_SECURE_COOKIE: "false"
+      SESSION_SAME_SITE: lax
+      AWS_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?Set MINIO_ROOT_USER}
+      AWS_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?Set MINIO_ROOT_PASSWORD}
+      AWS_BUCKET: music-quizzes-e2e
+      AWS_ENDPOINT: http://minio:9000
+      AWS_PUBLIC_ENDPOINT: http://localhost:${E2E_MINIO_PORT:?Set E2E_MINIO_PORT}
+      AWS_USE_PATH_STYLE_ENDPOINT: "true"
+    volumes:
+      - ./backend/.env.example:/var/www/html/.env:ro
+      - backend_cache:/var/www/html/bootstrap/cache
+      - backend_storage:/var/www/html/storage
+    ports: !override
+      - "127.0.0.1:${E2E_API_PORT}:8000"
+
+  frontend:
+    image: ${E2E_FRONTEND_IMAGE:?Set E2E_FRONTEND_IMAGE}
+    command: npm run dev -- --host 0.0.0.0
+    environment:
+      VITE_API_URL: http://localhost:${E2E_API_PORT}
+    ports: !override
+      - "127.0.0.1:${E2E_FRONTEND_PORT}:5173"
+
+  postgres:
+    environment:
+      POSTGRES_DB: encore_e2e
+    ports: !reset []
+
+  pgadmin:
+    profiles:
+      - pgadmin
+
+  minio:
+    environment:
+      MINIO_API_CORS_ALLOW_ORIGIN: http://localhost:${E2E_FRONTEND_PORT}
+    ports: !override
+      - "127.0.0.1:${E2E_MINIO_PORT}:9000"
+
+volumes:
+  backend_cache:
+  backend_storage:

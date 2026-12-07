@@ -4,14 +4,17 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Http\Requests\QuizAttemptRequest;
+use App\Http\Requests\QuizListRequest;
 use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Http\Requests\QuizRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
-use App\Services\QuizAttemptEvaluator;
+use App\Services\QuizAttemptWriter;
+use App\Services\QuizListReader;
 use App\Services\QuizWriter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Validation\ValidationException;
 
@@ -42,17 +45,32 @@ class QuizController extends Controller
         return response()->json(['correct_option_id' => $correctOption->id]);
     }
 
-    public function attempt(QuizAttemptRequest $request, int $id, QuizAttemptEvaluator $evaluator): JsonResponse
+    public function attempt(QuizAttemptRequest $request, int $id, QuizAttemptWriter $writer): JsonResponse
     {
-        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
-        Gate::authorize('view', $quiz);
-
-        return response()->json($evaluator->evaluate($quiz, $request->validated()['answers']));
+        return response()->json($writer->submit($request->user(), $id, $request->validated()));
     }
 
-    public function index(Request $request)
+    public function attempts(Request $request, int $id): JsonResponse
     {
-        return QuizResource::collection($request->user()->quizzes()->latest()->get());
+        $quiz = $request->user()->quizzes()->findOrFail($id);
+        Gate::authorize('view', $quiz);
+        $attempts = $quiz->attempts()->select(['id', 'score', 'total', 'created_at'])
+            ->orderByDesc('created_at')->orderByDesc('id')->paginate(20);
+
+        return response()->json([
+            'data' => $attempts->items(),
+            'meta' => [
+                'quiz_title' => $quiz->title,
+                'current_page' => $attempts->currentPage(),
+                'last_page' => $attempts->lastPage(),
+                'total' => $attempts->total(),
+            ],
+        ]);
+    }
+
+    public function index(QuizListRequest $request, QuizListReader $reader): AnonymousResourceCollection
+    {
+        return QuizResource::collection($reader->paginate($request->user(), $request->validated())->withQueryString());
     }
 
     public function show(Request $request, int $id): QuizResource

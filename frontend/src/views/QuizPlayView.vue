@@ -23,6 +23,7 @@ const timerStarted = ref(false)
 let loadGeneration = 0
 let questionTimer: ReturnType<typeof setInterval> | null = null
 let timerDeadline = 0
+let attemptKey = ''
 
 const currentQuestion = computed(() => quiz.value?.questions[currentIndex.value] ?? null)
 const remainingSeconds = computed(() => remainingTimeMs.value / 1000)
@@ -110,6 +111,7 @@ watch(() => route.params.id, async (routeId) => {
     return
   }
 
+  attemptKey = crypto.randomUUID()
   loading.value = true
   try {
     const loaded = await store.loadForPlay(id)
@@ -150,7 +152,7 @@ async function submit(): Promise<void> {
     result.value = await store.submitAttempt(currentQuiz.id, currentQuiz.questions.map((question) => ({
       question_id: question.id,
       option_id: answers.value[question.id] ?? null,
-    })))
+    })), attemptKey)
   } catch {
     error.value = 'Не удалось отправить ответы. Ваши выборы сохранены — попробуйте ещё раз.'
   } finally {
@@ -195,7 +197,10 @@ function optionText(questionId: number, optionId: number): string {
           </p>
         </li>
       </ol>
-      <RouterLink :to="{ name: 'quizzes' }" class="button button-primary">К списку квизов</RouterLink>
+      <div class="editor-actions">
+        <RouterLink :to="{ name: 'quizzes', query: route.query }" class="button button-primary">К списку квизов</RouterLink>
+        <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
+      </div>
     </div>
 
     <div v-else-if="quiz && currentQuestion" class="play-question panel">
@@ -437,7 +442,7 @@ function optionText(questionId: number, optionId: number): string {
 .play-answer-correct { color: var(--play-success); font-size: .85rem; font-weight: 700; }
 .play-answer-incorrect { color: var(--danger); font-size: .85rem; font-weight: 700; }
 .play-correct-answer { color: var(--text); font-size: .85rem; }
-.play-result > .button-primary { justify-self: start; background: var(--play-accent); color: var(--play-on-accent); }
+.play-result .button-primary { justify-self: start; background: var(--play-accent); color: var(--play-on-accent); }
 
 @media (max-width: 480px) {
   .play-option { grid-template-columns: 2rem minmax(0, 1fr) 1.35rem; gap: .55rem; padding-inline: .7rem; }

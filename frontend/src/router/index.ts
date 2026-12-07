@@ -33,6 +33,12 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/quizzes/:id/attempts',
+      name: 'quiz-attempts',
+      component: () => import('../views/QuizAttemptsView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/',
       name: 'home',
       component: DashboardView,
