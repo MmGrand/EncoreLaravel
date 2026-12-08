@@ -13,6 +13,8 @@ class QuizResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
+            'is_published' => $this->is_published,
+            'creator_name' => $this->whenLoaded('user', fn () => $this->user->name),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
             'questions' => $this->whenLoaded('questions', fn () => $this->questions->map(fn ($question) => [

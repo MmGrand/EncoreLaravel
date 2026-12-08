@@ -2,14 +2,17 @@
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useConfirm } from '../lib/confirm'
-import { useQuizStore, type QuizListPage, type QuizSort } from '../stores/quiz'
+import { useQuizStore, type QuizListPage, type QuizSort, type QuizSummary } from '../stores/quiz'
 
 const store = useQuizStore()
 const route = useRoute()
 const router = useRouter()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
+const publishing = ref<number | null>(null)
+const shareFeedback = ref<{ quizId: number; message: string } | null>(null)
 const error = ref('')
 const search = ref('')
 const sort = ref<QuizSort>('newest')
@@ -115,6 +118,33 @@ async function remove(id: number): Promise<void> {
     deleting.value = null
   }
 }
+
+async function setPublication(quiz: QuizSummary, published: boolean): Promise<void> {
+  publishing.value = quiz.id
+  error.value = ''
+  try {
+    const updated = await store.setPublication(quiz.id, published)
+    const index = store.quizzes.findIndex((item) => item.id === quiz.id)
+    if (index >= 0) store.quizzes[index] = updated
+  } catch {
+    error.value = published
+      ? 'Не удалось опубликовать квиз. Попробуйте ещё раз.'
+      : 'Не удалось снять квиз с публикации. Попробуйте ещё раз.'
+  } finally {
+    publishing.value = null
+  }
+}
+
+async function copyShareLink(id: number): Promise<void> {
+  try {
+    if (!navigator.clipboard) throw new Error('Буфер обмена недоступен.')
+    const path = router.resolve({ name: 'quiz-play', params: { id } }).href
+    await navigator.clipboard.writeText(new URL(path, window.location.origin).toString())
+    shareFeedback.value = { quizId: id, message: 'Ссылка скопирована.' }
+  } catch {
+    shareFeedback.value = { quizId: id, message: 'Не удалось скопировать ссылку.' }
+  }
+}
 </script>
 
 <template>
@@ -122,7 +152,7 @@ async function remove(id: number): Promise<void> {
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div class="page-heading">
       <div>
-        <p class="eyebrow">Ваша коллекция</p>
+        <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'Мои квизы' }]" />
         <h1 class="page-title">Мои квизы</h1>
         <p class="page-description">Все ваши музыкальные идеи в одном месте.</p>
       </div>
@@ -177,7 +207,17 @@ async function remove(id: number): Promise<void> {
             <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="text-link">История</RouterLink>
             <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }" class="text-link">Редактировать</RouterLink>
             <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
+            <button type="button" class="text-link" :disabled="publishing === quiz.id"
+              @click="setPublication(quiz, !quiz.is_published)">
+              {{ publishing === quiz.id ? 'Сохранение…' : quiz.is_published ? 'Снять с публикации' : 'Опубликовать' }}
+            </button>
+            <button v-if="quiz.is_published" type="button" class="text-link" @click="copyShareLink(quiz.id)">
+              Скопировать ссылку
+            </button>
           </div>
+          <p v-if="shareFeedback?.quizId === quiz.id" role="status" class="muted text-sm">
+            {{ shareFeedback.message }}
+          </p>
         </div>
       </li>
     </ul>

@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int $user_id Идентификатор владельца квиза.
  * @property string $title Название квиза.
  * @property string|null $description Описание квиза.
+ * @property bool $is_published Признак публикации квиза.
  * @property Carbon $created_at Время создания квиза.
  * @property Carbon $updated_at Время последнего изменения квиза.
  * @property-read User $user Владелец квиза.
@@ -38,5 +39,12 @@ class Quiz extends Model
     public function attempts(): HasMany
     {
         return $this->hasMany(QuizAttempt::class);
+    }
+
+    protected function casts(): array
+    {
+        return [
+            'is_published' => 'boolean',
+        ];
     }
 }

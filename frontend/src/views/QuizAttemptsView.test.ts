@@ -16,6 +16,7 @@ async function mount(): Promise<void> {
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
+      { path: '/my/attempts', name: 'my-attempts', component: { template: '<div />' } },
       { path: '/quizzes/:id/attempts', component: QuizAttemptsView },
     ],
   })
@@ -65,5 +66,13 @@ describe('quiz attempt history', () => {
     container.querySelector<HTMLButtonElement>('button')!.click()
     await nextTick()
     await vi.waitFor(() => expect(container.textContent).toContain('пока нет завершённых прохождений'))
+  })
+
+  it('explains that the history is owner-only when the API denies access', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+    await mount()
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('только его автору'))
+    expect(container.textContent).not.toContain('Не удалось')
+    expect(container.querySelector('a[href="/my/attempts"]')).not.toBeNull()
   })
 })

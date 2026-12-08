@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Quiz;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
@@ -25,12 +26,12 @@ class QuizAttemptWriter
         $hash = hash('sha256', json_encode($normalized, JSON_THROW_ON_ERROR));
 
         return DB::transaction(function () use ($user, $id, $data, $answers, $hash): array {
-            $quiz = $user->quizzes()->lockForUpdate()->findOrFail($id);
-            Gate::authorize('view', $quiz);
+            $quiz = Quiz::query()->lockForUpdate()->findOrFail($id);
+            abort_unless(Gate::forUser($user)->allows('play', $quiz), 404);
             $key = $data['idempotency_key'] ?? null;
 
             if ($key !== null) {
-                $existing = $quiz->attempts()->where('idempotency_key', $key)->first();
+                $existing = $quiz->attempts()->where('user_id', $user->id)->where('idempotency_key', $key)->first();
                 if ($existing !== null) {
                     abort_if($existing->answers_hash !== $hash, 409, 'Этот ключ уже использован для других ответов.');
 
@@ -40,6 +41,7 @@ class QuizAttemptWriter
 
             $result = $this->evaluator->evaluate($quiz->load('questions.options'), $answers);
             $quiz->attempts()->create([
+                'user_id' => $user->id,
                 'score' => $result['score'],
                 'total' => $result['total'],
                 'idempotency_key' => $key,

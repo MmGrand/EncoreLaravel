@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\Api\AudioController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\MyQuizAttemptController;
+use App\Http\Controllers\Api\QuizCatalogController;
 use App\Http\Controllers\Api\QuizController;
+use App\Http\Controllers\Api\QuizPublicationController;
 use App\Http\Controllers\Api\StatisticsController;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
@@ -15,7 +18,10 @@ Route::middleware('throttle:auth')->group(function () {
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/statistics', [StatisticsController::class, 'show']);
+    Route::get('/catalog/quizzes', [QuizCatalogController::class, 'index']);
+    Route::get('/my/attempts', [MyQuizAttemptController::class, 'index']);
     Route::apiResource('quizzes', QuizController::class)->except(['update', 'show', 'destroy']);
+    Route::put('/quizzes/{id}/publication', [QuizPublicationController::class, 'update']);
     Route::get('/quizzes/{id}/play', [QuizController::class, 'play']);
     Route::get('/quizzes/{id}/attempts', [QuizController::class, 'attempts']);
     Route::post('/quizzes/{id}/attempts', [QuizController::class, 'attempt']);

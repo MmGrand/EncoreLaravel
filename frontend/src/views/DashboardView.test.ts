@@ -37,7 +37,7 @@ afterEach(() => {
 })
 
 describe('dashboard statistics', () => {
-  it('displays totals and links to recent results', async () => {
+  it('displays statistics without a recent attempts list', async () => {
     setActivePinia(pinia)
     vi.spyOn(useQuizStore(), 'loadStatistics').mockResolvedValue({
       quiz_count: 2, attempt_count: 3, correct_percentage: 67,
@@ -45,12 +45,13 @@ describe('dashboard statistics', () => {
     })
     await mount()
     await vi.waitFor(() => expect(container.textContent).toContain('67%'))
-    expect(container.textContent).toContain('2 из 3')
-    expect(container.querySelector<HTMLAnchorElement>('a[href="/quizzes/7/attempts"]')?.textContent).toBe('Музыка')
+    expect(container.querySelectorAll('.dashboard-stat')[1]?.textContent).toContain('3')
+    expect(container.textContent).not.toContain('Последние прохождения')
+    expect(container.querySelector('a[href="/quizzes/7/attempts"]')).toBeNull()
     expect(container.textContent).not.toContain('Ваша коллекция')
   })
 
-  it('retries errors and displays an empty history without a zero percentage', async () => {
+  it('retries errors without displaying a zero percentage or an empty history message', async () => {
     setActivePinia(pinia)
     vi.spyOn(useQuizStore(), 'loadStatistics').mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({
       quiz_count: 0, attempt_count: 0, correct_percentage: null, recent_attempts: [],
@@ -58,8 +59,8 @@ describe('dashboard statistics', () => {
     await mount()
     await vi.waitFor(() => expect(container.textContent).toContain('Не удалось загрузить статистику'))
     Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Повторить'))!.click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Завершённых прохождений пока нет'))
-    expect(container.textContent).toContain('—')
+    await vi.waitFor(() => expect(container.textContent).toContain('—'))
     expect(container.textContent).not.toContain('0%')
+    expect(container.textContent).not.toContain('Завершённых прохождений пока нет')
   })
 })

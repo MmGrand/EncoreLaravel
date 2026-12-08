@@ -12,6 +12,7 @@ use Illuminate\Support\Carbon;
  *
  * @property int $id Идентификатор попытки.
  * @property int $quiz_id Идентификатор пройденного квиза.
+ * @property int|null $user_id Идентификатор игрока.
  * @property int $score Количество набранных баллов.
  * @property int $total Общее количество баллов.
  * @property string|null $idempotency_key Ключ для защиты повторной отправки результата.
@@ -20,7 +21,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $created_at Время прохождения квиза.
  * @property-read Quiz $quiz Квиз, результат прохождения которого сохранён.
  */
-#[Fillable(['score', 'total', 'idempotency_key', 'answers_hash', 'result_snapshot', 'created_at'])]
+#[Fillable(['user_id', 'score', 'total', 'idempotency_key', 'answers_hash', 'result_snapshot', 'created_at'])]
 class QuizAttempt extends Model
 {
     public $timestamps = false;
@@ -36,5 +37,10 @@ class QuizAttempt extends Model
     public function quiz(): BelongsTo
     {
         return $this->belongsTo(Quiz::class);
+    }
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
     }
 }

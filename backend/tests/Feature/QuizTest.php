@@ -204,11 +204,11 @@ class QuizTest extends TestCase
         $this->assertDatabaseCount('quizzes', 1);
     }
 
-    public function test_playback_is_only_available_to_owner_for_attached_audio(): void
+    public function test_playback_is_available_to_owner_and_published_quiz_players(): void
     {
         $this->audioDisk();
         $publicDisk = Mockery::mock();
-        $publicDisk->shouldReceive('temporaryUrl')->once()->andReturn('https://storage.example/signed');
+        $publicDisk->shouldReceive('temporaryUrl')->twice()->andReturn('https://storage.example/signed');
         Storage::shouldReceive('disk')->with('s3_upload')->andReturn($publicDisk);
         $owner = User::factory()->create();
         $other = User::factory()->create();
@@ -218,10 +218,60 @@ class QuizTest extends TestCase
         $this->postJson('/api/audio/playback-url', ['object_key' => $key])
             ->assertOk()->assertJsonPath('playback_url', 'https://storage.example/signed');
         $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])->assertNotFound();
+        $this->actingAs($owner)->putJson('/api/quizzes/'.$created['id'].'/publication', ['published' => true])->assertOk();
+        $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])
+            ->assertOk()->assertJsonPath('playback_url', 'https://storage.example/signed');
         $this->actingAs($owner)->postJson('/api/audio/playback-url', ['object_key' => 'audio/preview.wav'])->assertNotFound();
     }
 
-    public function test_play_is_owner_only_and_does_not_expose_correct_options(): void
+    public function test_only_published_quizzes_are_listed_and_playable_by_other_users(): void
+    {
+        $this->getJson('/api/catalog/quizzes')->assertUnauthorized();
+        $owner = User::factory()->create();
+        $player = User::factory()->create();
+        $private = $owner->quizzes()->create(['title' => 'Черновик']);
+        $published = $owner->quizzes()->create(['title' => 'Опубликованный']);
+        $question = $published->questions()->create([
+            'text' => 'Вопрос',
+            'audio_path' => 'quiz-audio/catalog.wav',
+            'audio_duration_ms' => 20000,
+            'position' => 0,
+        ]);
+        $options = $question->options()->createMany([
+            ['text' => 'Верно', 'is_correct' => true, 'position' => 0],
+            ['text' => 'Неверно', 'is_correct' => false, 'position' => 1],
+        ]);
+
+        $this->actingAs($owner)->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => 'yes'])
+            ->assertUnprocessable()->assertJsonValidationErrors('published');
+        $this->actingAs($owner)->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => true])
+            ->assertOk()->assertJsonPath('data.is_published', true);
+        $this->actingAs($player)->getJson('/api/catalog/quizzes')->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $published->id)
+            ->assertJsonPath('data.0.creator_name', $owner->name);
+        $this->actingAs($player)->getJson('/api/quizzes/'.$published->id.'/play')
+            ->assertOk()->assertJsonPath('data.questions.0.text', 'Вопрос')
+            ->assertJsonPath('data.is_owner', false)
+            ->assertJsonMissingPath('data.questions.0.options.0.is_correct');
+        $this->actingAs($owner)->getJson('/api/quizzes/'.$published->id.'/play')
+            ->assertOk()->assertJsonPath('data.is_owner', true);
+        $this->actingAs($player)->postJson('/api/quizzes/'.$published->id.'/questions/'.$question->id.'/answer', [
+            'option_id' => $options[1]->id,
+        ])->assertOk()->assertExactJson(['correct_option_id' => $options[0]->id]);
+        $this->getJson('/api/quizzes/'.$private->id.'/play')->assertNotFound();
+        $this->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => false])->assertNotFound();
+
+        $this->actingAs($owner)->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => false])
+            ->assertOk()->assertJsonPath('data.is_published', false);
+        $this->actingAs($player)->getJson('/api/catalog/quizzes')->assertOk()->assertJsonCount(0, 'data');
+        $this->getJson('/api/quizzes/'.$published->id.'/play')->assertNotFound();
+        $this->postJson('/api/quizzes/'.$published->id.'/attempts', [
+            'answers' => [['question_id' => $question->id, 'option_id' => $options[0]->id]],
+        ])->assertNotFound();
+    }
+
+    public function test_play_is_available_to_owner_for_private_quiz_without_exposing_correct_options(): void
     {
         $this->audioDisk();
         $owner = User::factory()->create();
@@ -364,6 +414,46 @@ class QuizTest extends TestCase
 
         $this->deleteJson('/api/quizzes/'.$quiz['id'])->assertNoContent();
         $this->assertDatabaseCount('quiz_attempts', 0);
+    }
+
+    public function test_published_attempts_are_attributed_to_each_player_and_have_private_player_history(): void
+    {
+        $owner = User::factory()->create();
+        $firstPlayer = User::factory()->create();
+        $secondPlayer = User::factory()->create();
+        $quiz = $owner->quizzes()->create(['title' => 'Общий квиз']);
+        $quiz->is_published = true;
+        $quiz->save();
+        $question = $quiz->questions()->create([
+            'text' => 'Вопрос',
+            'audio_path' => 'quiz-audio/shared.wav',
+            'audio_duration_ms' => 20000,
+            'position' => 0,
+        ]);
+        $options = $question->options()->createMany([
+            ['text' => 'Верно', 'is_correct' => true, 'position' => 0],
+            ['text' => 'Неверно', 'is_correct' => false, 'position' => 1],
+        ]);
+        $request = [
+            'idempotency_key' => '4b2fcd3f-c5e2-44ad-8456-efc6f71f82fb',
+            'answers' => [['question_id' => $question->id, 'option_id' => $options[0]->id]],
+        ];
+        $url = '/api/quizzes/'.$quiz->id.'/attempts';
+
+        $this->actingAs($firstPlayer)->postJson($url, $request)->assertOk()->assertJsonPath('score', 1);
+        $this->postJson($url, $request)->assertOk()->assertJsonPath('score', 1);
+        $this->actingAs($secondPlayer)->postJson($url, $request)->assertOk()->assertJsonPath('score', 1);
+        $this->assertDatabaseCount('quiz_attempts', 2);
+        $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $firstPlayer->id]);
+        $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $secondPlayer->id]);
+
+        $this->actingAs($owner)->getJson('/api/quizzes/'.$quiz->id.'/attempts')
+            ->assertOk()->assertJsonPath('meta.total', 2);
+        $this->actingAs($secondPlayer)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.quiz_id', $quiz->id)
+            ->assertJsonPath('data.0.quiz_title', 'Общий квиз');
+        $this->actingAs($firstPlayer)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(1, 'data');
+        $this->actingAs($owner)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(0, 'data');
     }
 
     public function test_attempt_history_is_private_paginated_and_ordered(): void

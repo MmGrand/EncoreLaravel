@@ -26,6 +26,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property Carbon $created_at Время создания аккаунта.
  * @property Carbon $updated_at Время последнего изменения аккаунта.
  * @property-read Collection<int, Quiz> $quizzes Квизы, созданные пользователем.
+ * @property-read Collection<int, QuizAttempt> $attempts Попытки прохождения квизов.
  */
 #[Fillable(['name', 'email', 'password'])]
 #[Hidden(['password', 'remember_token'])]
@@ -37,6 +38,11 @@ class User extends Authenticatable
     public function quizzes(): HasMany
     {
         return $this->hasMany(Quiz::class);
+    }
+
+    public function attempts(): HasMany
+    {
+        return $this->hasMany(QuizAttempt::class);
     }
 
     /**

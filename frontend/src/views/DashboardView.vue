@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useAuthStore } from '../stores/auth'
 import { useQuizStore, type QuizStatistics } from '../stores/quiz'
 
@@ -30,10 +31,6 @@ async function loadStatistics(): Promise<void> {
 onMounted(() => { void loadStatistics() })
 onBeforeUnmount(() => { generation++ })
 
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
-
 async function signOut(): Promise<void> {
   errorMessage.value = ''
 
@@ -51,7 +48,7 @@ async function signOut(): Promise<void> {
   <section class="page-stack">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">Личный кабинет / Encore</p>
+        <Breadcrumbs :items="[{ label: 'Кабинет' }]" />
         <h1 class="page-title">Привет, {{ auth.user?.name }}</h1>
         <p class="page-description">Здесь начинается ваш следующий музыкальный квиз.</p>
       </div>
@@ -77,16 +74,6 @@ async function signOut(): Promise<void> {
           <div class="dashboard-stat"><dt class="muted">Прохождения</dt><dd>{{ statistics.attempt_count }}</dd></div>
           <div class="dashboard-stat"><dt class="muted">Правильные ответы</dt><dd>{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd></div>
         </dl>
-        <p v-if="!statistics.recent_attempts.length" class="muted">Завершённых прохождений пока нет.</p>
-        <div v-else class="dashboard-recent">
-          <h3 class="section-title">Последние прохождения</h3>
-          <ul>
-            <li v-for="attempt in statistics.recent_attempts" :key="attempt.id" class="dashboard-attempt">
-              <RouterLink :to="{ name: 'quiz-attempts', params: { id: attempt.quiz_id } }" class="text-link">{{ attempt.quiz_title }}</RouterLink>
-              <p class="muted">{{ attempt.score }} из {{ attempt.total }} · <time :datetime="attempt.created_at">{{ formatDate(attempt.created_at) }}</time></p>
-            </li>
-          </ul>
-        </div>
       </template>
     </section>
 

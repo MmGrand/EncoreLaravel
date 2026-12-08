@@ -33,6 +33,8 @@ const quiz = {
   id: 9,
   title: 'Музыка',
   description: null,
+  is_published: false,
+  is_owner: false,
   questions: [
     {
       id: 11,
@@ -78,6 +80,7 @@ async function mount(waitForLoaded = true): Promise<void> {
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
       { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
+      { path: '/my/attempts', name: 'my-attempts', component: { template: '<div />' } },
     ],
   })
   await router.push('/quizzes/9/play')
@@ -177,6 +180,8 @@ describe('quiz player', () => {
     }))
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
     expect(container.textContent).toContain('Правильный ответ: Верно')
+    expect(container.querySelector('a[href="/my/attempts"]')?.textContent).toContain('Мои прохождения')
+    expect(container.querySelector('a[href^="/quizzes/9/attempts"]')).toBeNull()
   })
 
   it('keeps selected answers when submitting the attempt fails', async () => {

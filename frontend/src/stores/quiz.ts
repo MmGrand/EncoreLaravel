@@ -20,6 +20,8 @@ export interface QuizSummary {
   id: number
   title: string
   description: string | null
+  is_published: boolean
+  creator_name?: string
 }
 
 export type QuizSort = 'newest' | 'oldest' | 'title_asc' | 'title_desc'
@@ -67,7 +69,8 @@ export interface QuizPlayQuestion {
   options: QuizPlayOption[]
 }
 
-export interface QuizForPlay extends QuizSummary {
+export interface QuizForPlay extends Omit<QuizSummary, 'creator_name'> {
+  is_owner: boolean
   questions: QuizPlayQuestion[]
 }
 
@@ -106,6 +109,24 @@ export interface QuizAttemptHistoryPage {
   }
 }
 
+export interface MyQuizAttempt {
+  id: number
+  quiz_id: number
+  quiz_title: string
+  score: number
+  total: number
+  created_at: string
+}
+
+export interface MyQuizAttemptPage {
+  data: MyQuizAttempt[]
+  meta: {
+    current_page: number
+    last_page: number
+    total: number
+  }
+}
+
 export interface QuizInput {
   title: string
   description: string | null
@@ -119,6 +140,16 @@ export const useQuizStore = defineStore('quiz', () => {
   async function loadList(search: string, sort: QuizSort, page: number): Promise<QuizListPage> {
     const response = await api.get<QuizListPage>('/quizzes', { params: { search, sort, page } })
     return response.data
+  }
+
+  async function loadCatalog(search: string, sort: QuizSort, page: number): Promise<QuizListPage> {
+    const response = await api.get<QuizListPage>('/catalog/quizzes', { params: { search, sort, page } })
+    return response.data
+  }
+
+  async function setPublication(id: number, published: boolean): Promise<QuizSummary> {
+    const response = await api.put<{ data: QuizSummary }>(`/quizzes/${id}/publication`, { published })
+    return response.data.data
   }
 
   async function loadStatistics(): Promise<QuizStatistics> {
@@ -150,6 +181,11 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data
   }
 
+  async function loadMyAttempts(page: number): Promise<MyQuizAttemptPage> {
+    const response = await api.get<MyQuizAttemptPage>('/my/attempts', { params: { page } })
+    return response.data
+  }
+
   async function checkAnswer(id: number, questionId: number, optionId: number | null): Promise<number> {
     const response = await api.post<{ correct_option_id: number }>(
       `/quizzes/${id}/questions/${questionId}/answer`, { option_id: optionId },
@@ -171,5 +207,20 @@ export const useQuizStore = defineStore('quiz', () => {
     if (current.value?.id === id) current.value = null
   }
 
-  return { quizzes, current, loadList, loadStatistics, load, loadForPlay, submitAttempt, loadAttempts, checkAnswer, save, remove }
+  return {
+    quizzes,
+    current,
+    loadList,
+    loadCatalog,
+    setPublication,
+    loadStatistics,
+    load,
+    loadForPlay,
+    submitAttempt,
+    loadAttempts,
+    loadMyAttempts,
+    checkAnswer,
+    save,
+    remove,
+  }
 })

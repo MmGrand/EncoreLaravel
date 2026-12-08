@@ -9,6 +9,7 @@ use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Http\Requests\QuizRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
+use App\Models\Quiz;
 use App\Services\QuizAttemptWriter;
 use App\Services\QuizListReader;
 use App\Services\QuizWriter;
@@ -22,16 +23,16 @@ class QuizController extends Controller
 {
     public function play(Request $request, int $id): QuizPlayResource
     {
-        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
-        Gate::authorize('view', $quiz);
+        $quiz = Quiz::query()->with('questions.options')->findOrFail($id);
+        abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
 
         return new QuizPlayResource($quiz);
     }
 
     public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId): JsonResponse
     {
-        $quiz = $request->user()->quizzes()->findOrFail($id);
-        Gate::authorize('view', $quiz);
+        $quiz = Quiz::query()->findOrFail($id);
+        abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
         $question = $quiz->questions()->findOrFail($questionId);
         $optionId = $request->validated()['option_id'];
         if ($optionId !== null && ! $question->options()->whereKey($optionId)->exists()) {

@@ -48,7 +48,10 @@ class AudioController extends Controller
         $key = $request->validated()['object_key'];
         $exists = Question::query()
             ->where('audio_path', $key)
-            ->whereHas('quiz', fn ($query) => $query->where('user_id', $request->user()->id))
+            ->whereHas('quiz', fn ($query) => $query
+                ->where(fn ($query) => $query
+                    ->where('user_id', $request->user()->id)
+                    ->orWhere('is_published', true)))
             ->exists();
         abort_unless($exists, 404);
 
