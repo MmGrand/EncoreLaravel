@@ -47,6 +47,7 @@ describe('dashboard statistics', () => {
     await vi.waitFor(() => expect(container.textContent).toContain('67%'))
     expect(container.textContent).toContain('2 из 3')
     expect(container.querySelector<HTMLAnchorElement>('a[href="/quizzes/7/attempts"]')?.textContent).toBe('Музыка')
+    expect(container.textContent).not.toContain('Ваша коллекция')
   })
 
   it('retries errors and displays an empty history without a zero percentage', async () => {

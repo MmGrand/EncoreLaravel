@@ -100,40 +100,41 @@ onBeforeUnmount(() => {
           <RouterLink :to="{ name: 'login' }" class="nav-link">Войти</RouterLink>
           <RouterLink :to="{ name: 'register' }" class="nav-link">Регистрация</RouterLink>
         </nav>
+        <div ref="volumeControl" class="volume-control"
+          :class="{ 'is-open': volumeHovered || volumeKeyboardOpen || volumeTouchOpen }"
+          @pointerenter="setVolumeHover($event, true)" @pointerleave="setVolumeHover($event, false)"
+          @focusin="onVolumeFocus" @focusout="onVolumeBlur" @keydown.esc.stop="closeVolumePanel">
+          <button ref="volumeButton" class="volume-button" type="button" aria-describedby="volume-help"
+            :aria-label="sound.volume === 0 ? 'Включить звук' : 'Выключить звук'"
+            @pointerdown="onVolumePointerDown" @pointermove="onVolumePointerMove"
+            @pointerup="cancelTouchHold" @pointercancel="cancelTouchHold" @contextmenu="onVolumeContextMenu"
+            @click="onVolumeClick">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+              stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M11 5 6 9H3v6h3l5 4V5Z" />
+              <template v-if="sound.volume === 0">
+                <path d="m16 9 5 6m0-6-5 6" />
+              </template>
+              <template v-else>
+                <path d="M15.5 8.5a5 5 0 0 1 0 7" />
+                <path d="M19 5a10 10 0 0 1 0 14" />
+              </template>
+            </svg>
+          </button>
+          <span id="volume-help" class="sr-only">Для настройки громкости наведите указатель, перейдите к ползунку клавишей Tab или удерживайте кнопку на сенсорном экране.</span>
+          <label id="volume-panel" class="volume-panel">
+            <span>Громкость</span>
+            <input type="range" min="0" max="1" step="0.05" :value="sound.volume"
+              :aria-valuetext="`${Math.round(sound.volume * 100)}%`"
+              :style="{ '--volume-fill': `${sound.volume * 100}%` }"
+              @input="sound.setVolume(Number(($event.target as HTMLInputElement).value))" />
+          </label>
+        </div>
       </div>
       <p v-if="sound.storageError" role="alert" class="sound-error">{{ sound.storageError }}</p>
     </header>
     <main class="shell-main">
       <RouterView />
     </main>
-    <div ref="volumeControl" class="volume-control"
-      :class="{ 'is-open': volumeHovered || volumeKeyboardOpen || volumeTouchOpen }"
-      @pointerenter="setVolumeHover($event, true)" @pointerleave="setVolumeHover($event, false)"
-      @focusin="onVolumeFocus" @focusout="onVolumeBlur" @keydown.esc.stop="closeVolumePanel">
-      <button ref="volumeButton" class="volume-button" type="button" aria-describedby="volume-help"
-        :aria-label="sound.volume === 0 ? 'Включить звук' : 'Выключить звук'"
-        @pointerdown="onVolumePointerDown" @pointermove="onVolumePointerMove"
-        @pointerup="cancelTouchHold" @pointercancel="cancelTouchHold" @contextmenu="onVolumeContextMenu"
-        @click="onVolumeClick">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
-          stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <path d="M11 5 6 9H3v6h3l5 4V5Z" />
-          <template v-if="sound.volume === 0">
-            <path d="m16 9 5 6m0-6-5 6" />
-          </template>
-          <template v-else>
-            <path d="M15.5 8.5a5 5 0 0 1 0 7" />
-            <path d="M19 5a10 10 0 0 1 0 14" />
-          </template>
-        </svg>
-      </button>
-      <span id="volume-help" class="sr-only">Для настройки громкости наведите указатель, перейдите к ползунку клавишей Tab или удерживайте кнопку на сенсорном экране.</span>
-      <label id="volume-panel" class="volume-panel">
-        <span>Громкость</span>
-        <input type="range" min="0" max="1" step="0.05" :value="sound.volume"
-          :aria-valuetext="`${Math.round(sound.volume * 100)}%`"
-          @input="sound.setVolume(Number(($event.target as HTMLInputElement).value))" />
-      </label>
-    </div>
   </div>
 </template>
