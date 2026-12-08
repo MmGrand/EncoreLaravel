@@ -57,7 +57,7 @@ docker compose exec frontend npm test
 docker compose exec frontend npm run build
 ```
 
-CI запускает backend-тесты с отдельной базой PostgreSQL, frontend-тесты и сборку при push в `main` и `develop`, а также при создании и обновлении pull request. CI не выполняет деплой.
+CI запускает backend-тесты с отдельной базой PostgreSQL, frontend-тесты и сборку, а также сквозные E2E-тесты квиза при push в `main` и `develop` и при создании или обновлении pull request. Проверки аудио в браузерах в CI отложены; подробности — в [docs/deferred-checks.md](docs/deferred-checks.md). CI не выполняет деплой.
 
 Отложенные ручные проверки браузеров и production-хранилища перечислены в [docs/deferred-checks.md](docs/deferred-checks.md).
 
