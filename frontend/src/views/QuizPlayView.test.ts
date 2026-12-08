@@ -144,6 +144,7 @@ describe('quiz player', () => {
         data: {
           score: 1,
           total: 2,
+          is_saved: true,
           details: [
             { question_id: 11, correct_option_id: 101, chosen_option_id: 101, is_correct: true },
             { question_id: 12, correct_option_id: 201, chosen_option_id: 202, is_correct: false },
@@ -180,6 +181,7 @@ describe('quiz player', () => {
     }))
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
     expect(container.textContent).toContain('Правильный ответ: Верно')
+    expect(container.textContent).toContain('В историю сохранён ваш первый результат по этому квизу.')
     expect(container.querySelector('a[href="/my/attempts"]')?.textContent).toContain('Мои прохождения')
     expect(container.querySelector('a[href^="/quizzes/9/attempts"]')).toBeNull()
   })
@@ -241,6 +243,7 @@ describe('quiz player', () => {
         data: {
           score: 0,
           total: 2,
+          is_saved: false,
           details: [
             { question_id: 11, correct_option_id: 101, chosen_option_id: null, is_correct: false },
             { question_id: 12, correct_option_id: 201, chosen_option_id: null, is_correct: false },
@@ -287,6 +290,7 @@ describe('quiz player', () => {
       idempotency_key: expect.any(String),
     })
     expect(container.textContent).toContain('Правильных ответов: 0 из 2')
+    expect(container.textContent).toContain('в ней сохранён результат вашего первого прохождения.')
     expect(container.textContent).toContain('Время вышло — ответ не выбран.')
   })
 

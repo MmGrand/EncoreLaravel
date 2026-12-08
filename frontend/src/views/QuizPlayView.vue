@@ -185,6 +185,11 @@ function optionText(questionId: number, optionId: number): string {
         <p class="play-eyebrow">РЕЗУЛЬТАТ</p>
         <h2 class="section-title">Правильных ответов: {{ result.score }} из {{ result.total }}</h2>
       </div>
+      <p role="status" class="notice" :class="{ 'notice-success': result.is_saved }">
+        {{ result.is_saved
+          ? 'В историю сохранён ваш первый результат по этому квизу.'
+          : 'Это прохождение не изменило историю: в ней сохранён результат вашего первого прохождения.' }}
+      </p>
       <ol class="play-review-list">
         <li v-for="detail in result.details" :key="detail.question_id" class="play-review-card">
           <h3>{{ quiz.questions.find((question) => question.id === detail.question_id)?.text }}</h3>

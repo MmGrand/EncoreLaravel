@@ -20,6 +20,7 @@ use Illuminate\Support\Carbon;
  * @property array<string, mixed>|null $result_snapshot Снимок результата попытки.
  * @property Carbon $created_at Время прохождения квиза.
  * @property-read Quiz $quiz Квиз, результат прохождения которого сохранён.
+ * @property-read User|null $user Пользователь, прошедший квиз.
  */
 #[Fillable(['user_id', 'score', 'total', 'idempotency_key', 'answers_hash', 'result_snapshot', 'created_at'])]
 class QuizAttempt extends Model

@@ -183,6 +183,7 @@ function handleTabKeydown(event: KeyboardEvent, currentTab: HistoryTab): void {
           <RouterLink :to="{ name: 'quiz-attempts', params: { id: attempt.quiz_id } }" class="text-link">
             {{ attempt.quiz_title }}
           </RouterLink>
+          <p>{{ attempt.user_name ?? 'Пользователь не указан' }}</p>
           <p class="muted">{{ attempt.score }} из {{ attempt.total }} · <time :datetime="attempt.created_at">{{ formatDate(attempt.created_at) }}</time></p>
         </li>
       </ul>

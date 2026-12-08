@@ -43,6 +43,7 @@ export interface QuizStatistics {
     id: number
     quiz_id: number
     quiz_title: string
+    user_name: string | null
     score: number
     total: number
     created_at: string
@@ -90,10 +91,12 @@ export interface QuizAttemptResult {
   score: number
   total: number
   details: QuizAttemptDetail[]
+  is_saved: boolean
 }
 
 export interface QuizAttemptHistory {
   id: number
+  user_name: string | null
   score: number
   total: number
   created_at: string

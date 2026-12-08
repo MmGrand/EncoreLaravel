@@ -29,6 +29,7 @@ class QuizAttemptConcurrencyTest extends TestCase
         $expected = [
             'score' => 1,
             'total' => 1,
+            'is_saved' => true,
             'details' => [[
                 'question_id' => $question->id,
                 'correct_option_id' => $correct->id,

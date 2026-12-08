@@ -220,7 +220,7 @@ paths:
       tags: [Quizzes]
       operationId: listMyQuizAttempts
       summary: Получить историю своих прохождений
-      description: Новые результаты первыми; по 20 записей на страницу.
+      description: Результаты текущего пользователя, новые первыми; по 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -476,7 +476,7 @@ paths:
       tags: [Quizzes]
       operationId: listQuizAttempts
       summary: История прохождений своего квиза
-      description: Новые прохождения первыми; по 20 записей на страницу.
+      description: Результаты игроков, новые первыми; по 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -516,13 +516,15 @@ paths:
       summary: Отправить ответы на квиз
       description: |
         Нужно передать ровно один ответ для каждого вопроса. `option_id: null`
-        означает пропущенный ответ. Результат вычисляется и сохраняется сервером.
+        означает пропущенный ответ. Результат вычисляется сервером; в истории
+        сохраняется только первое прохождение данного квиза текущим пользователем.
+        Последующие прохождения возвращают текущий результат с `is_saved: false`,
+        не изменяя сохранённый результат.
         Проходить квиз могут его владелец и вошедшие пользователи, если квиз
         опубликован. Попытка связывается с текущим пользователем. Повтор с тем же
-        `idempotency_key` в рамках пользователя и квиза и теми же ответами возвращает исходный
-        результат без новой записи даже после редактирования квиза. Повтор с тем
-        же ключом и другими ответами возвращает 409. Без ключа каждая успешная
-        отправка сохраняется как отдельное прохождение. История удаляется вместе
+        `idempotency_key` для сохранённого первого прохождения и теми же ответами
+        возвращает исходный результат даже после редактирования квиза. Повтор с тем
+        же ключом и другими ответами возвращает 409. История удаляется вместе
         с квизом; таймер проверяется только на клиенте.
       security:
         - sessionCookie: []
@@ -907,17 +909,19 @@ components:
           type: integer
         attempt_count:
           type: integer
+          description: Количество сохранённых прохождений квизов, созданных текущим пользователем
         correct_percentage:
           type: integer
           nullable: true
           minimum: 0
           maximum: 100
+          description: Доля правильных ответов во всех сохранённых прохождениях своих квизов
         recent_attempts:
           type: array
           maxItems: 5
           items:
             type: object
-            required: [id, quiz_id, quiz_title, score, total, created_at]
+            required: [id, quiz_id, quiz_title, user_name, score, total, created_at]
             properties:
               id:
                 type: integer
@@ -925,6 +929,9 @@ components:
                 type: integer
               quiz_title:
                 type: string
+              user_name:
+                type: string
+                nullable: true
               score:
                 type: integer
               total:
@@ -1059,10 +1066,13 @@ components:
           type: array
           items:
             type: object
-            required: [id, score, total, created_at]
+            required: [id, user_name, score, total, created_at]
             properties:
               id:
                 type: integer
+              user_name:
+                type: string
+                nullable: true
               score:
                 type: integer
               total:
@@ -1129,12 +1139,15 @@ components:
           type: integer
     QuizAttemptResult:
       type: object
-      required: [score, total, details]
+      required: [score, total, is_saved, details]
       properties:
         score:
           type: integer
         total:
           type: integer
+        is_saved:
+          type: boolean
+          description: Сохранён ли результат как первая попытка пользователя по квизу
         details:
           type: array
           items:

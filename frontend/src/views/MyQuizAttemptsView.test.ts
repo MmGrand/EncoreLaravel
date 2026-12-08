@@ -24,7 +24,7 @@ describe('quiz attempt history', () => {
       quiz_count: 1,
       attempt_count: 1,
       correct_percentage: 67,
-      recent_attempts: [{ id: 3, quiz_id: 12, quiz_title: 'Рок-квиз', score: 2, total: 3, created_at: '2026-12-07T12:00:00.000000Z' }],
+      recent_attempts: [{ id: 3, quiz_id: 12, quiz_title: 'Рок-квиз', user_name: 'Игрок', score: 2, total: 3, created_at: '2026-12-07T12:00:00.000000Z' }],
     })
     const router = createRouter({
       history: createMemoryHistory(),
@@ -54,6 +54,7 @@ describe('quiz attempt history', () => {
     await vi.waitFor(() => expect(creatorPanel.style.display).not.toBe('none'))
     expect(creatorTab.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector<HTMLAnchorElement>('a[href="/quizzes/12/attempts"]')?.textContent).toContain('Рок-квиз')
+    expect(creatorPanel.textContent).toContain('Игрок')
 
     creatorTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     await vi.waitFor(() => expect(playerTab.getAttribute('aria-selected')).toBe('true'))

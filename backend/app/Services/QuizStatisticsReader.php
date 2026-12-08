@@ -15,12 +15,13 @@ class QuizStatisticsReader
     {
         $attempts = QuizAttempt::query()
             ->join('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
+            ->leftJoin('users', 'users.id', '=', 'quiz_attempts.user_id')
             ->where('quizzes.user_id', $user->id);
         $totals = (clone $attempts)
             ->selectRaw('COUNT(*) AS attempts_count, COALESCE(SUM(score), 0) AS correct, COALESCE(SUM(total), 0) AS questions')
             ->firstOrFail();
         $recent = (clone $attempts)
-            ->select('quiz_attempts.id', 'quiz_attempts.quiz_id', 'quiz_attempts.score', 'quiz_attempts.total', 'quiz_attempts.created_at', 'quizzes.title as quiz_title')
+            ->select('quiz_attempts.id', 'quiz_attempts.quiz_id', 'quiz_attempts.score', 'quiz_attempts.total', 'quiz_attempts.created_at', 'quizzes.title as quiz_title', 'users.name as user_name')
             ->orderByDesc('quiz_attempts.created_at')->orderByDesc('quiz_attempts.id')
             ->limit(5)->get();
         $questions = (int) $totals->questions;

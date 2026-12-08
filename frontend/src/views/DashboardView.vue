@@ -62,7 +62,10 @@ async function signOut(): Promise<void> {
     </p>
 
     <section class="panel page-stack" aria-labelledby="statistics-title">
-      <h2 id="statistics-title" class="section-title">Ваша статистика</h2>
+      <div>
+        <h2 id="statistics-title" class="section-title">Статистика ваших квизов</h2>
+        <p class="muted mt-2">Результаты игроков, прошедших созданные вами квизы.</p>
+      </div>
       <p v-if="statisticsLoading" role="status" class="muted">Загрузка статистики…</p>
       <div v-else-if="statisticsError" role="alert" class="notice notice-error">
         {{ statisticsError }}
@@ -71,8 +74,8 @@ async function signOut(): Promise<void> {
       <template v-else-if="statistics">
         <dl class="dashboard-stats">
           <div class="dashboard-stat"><dt class="muted">Квизы</dt><dd>{{ statistics.quiz_count }}</dd></div>
-          <div class="dashboard-stat"><dt class="muted">Прохождения</dt><dd>{{ statistics.attempt_count }}</dd></div>
-          <div class="dashboard-stat"><dt class="muted">Правильные ответы</dt><dd>{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd></div>
+          <div class="dashboard-stat"><dt class="muted">Прохождения ваших квизов</dt><dd>{{ statistics.attempt_count }}</dd></div>
+          <div class="dashboard-stat"><dt class="muted">Точность ответов</dt><dd>{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd></div>
         </dl>
       </template>
     </section>

@@ -13,7 +13,7 @@ class QuizAttemptWriter
 
     /**
      * @param  array{idempotency_key?: string, answers: list<array{question_id: int|string, option_id: int|string|null}>}  $data
-     * @return array{score: int, total: int, details: array<int, array{question_id: int, correct_option_id: int, chosen_option_id: int|null, is_correct: bool}>}
+     * @return array{score: int, total: int, details: array<int, array{question_id: int, correct_option_id: int, chosen_option_id: int|null, is_correct: bool}>, is_saved: bool}
      */
     public function submit(User $user, int $id, array $data): array
     {
@@ -35,11 +35,18 @@ class QuizAttemptWriter
                 if ($existing !== null) {
                     abort_if($existing->answers_hash !== $hash, 409, 'Этот ключ уже использован для других ответов.');
 
-                    return $existing->result_snapshot;
+                    return [...$existing->result_snapshot, 'is_saved' => true];
                 }
             }
 
             $result = $this->evaluator->evaluate($quiz->load('questions.options'), $answers);
+            $alreadySaved = $quiz->attempts()->where('user_id', $user->id)->exists();
+            $result['is_saved'] = ! $alreadySaved;
+
+            if ($alreadySaved) {
+                return $result;
+            }
+
             $quiz->attempts()->create([
                 'user_id' => $user->id,
                 'score' => $result['score'],

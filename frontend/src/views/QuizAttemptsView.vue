@@ -84,6 +84,7 @@ function formatDate(value: string): string {
       </div>
       <ol v-else class="page-stack">
         <li v-for="attempt in history.data" :key="attempt.id" class="panel">
+          <p class="eyebrow">{{ attempt.user_name ?? 'Пользователь не указан' }}</p>
           <time :datetime="attempt.created_at" class="muted">{{ formatDate(attempt.created_at) }}</time>
           <p class="section-title mt-3">Правильных ответов: {{ attempt.score }} из {{ attempt.total }}</p>
         </li>

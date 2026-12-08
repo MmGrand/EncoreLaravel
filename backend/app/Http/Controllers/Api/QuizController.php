@@ -10,6 +10,7 @@ use App\Http\Requests\QuizRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
 use App\Models\Quiz;
+use App\Models\QuizAttempt;
 use App\Services\QuizAttemptWriter;
 use App\Services\QuizListReader;
 use App\Services\QuizWriter;
@@ -55,11 +56,18 @@ class QuizController extends Controller
     {
         $quiz = $request->user()->quizzes()->findOrFail($id);
         Gate::authorize('view', $quiz);
-        $attempts = $quiz->attempts()->select(['id', 'score', 'total', 'created_at'])
+        $attempts = $quiz->attempts()->with('user:id,name')
+            ->select(['id', 'user_id', 'score', 'total', 'created_at'])
             ->orderByDesc('created_at')->orderByDesc('id')->paginate(20);
 
         return response()->json([
-            'data' => $attempts->items(),
+            'data' => collect($attempts->items())->map(fn (QuizAttempt $attempt): array => [
+                'id' => $attempt->id,
+                'user_name' => $attempt->user?->name,
+                'score' => $attempt->score,
+                'total' => $attempt->total,
+                'created_at' => $attempt->created_at,
+            ])->values(),
             'meta' => [
                 'quiz_title' => $quiz->title,
                 'current_page' => $attempts->currentPage(),

@@ -41,11 +41,13 @@ describe('dashboard statistics', () => {
     setActivePinia(pinia)
     vi.spyOn(useQuizStore(), 'loadStatistics').mockResolvedValue({
       quiz_count: 2, attempt_count: 3, correct_percentage: 67,
-      recent_attempts: [{ id: 1, quiz_id: 7, quiz_title: 'Музыка', score: 2, total: 3, created_at: '2026-12-07T10:00:00Z' }],
+      recent_attempts: [{ id: 1, quiz_id: 7, quiz_title: 'Музыка', user_name: 'Игрок', score: 2, total: 3, created_at: '2026-12-07T10:00:00Z' }],
     })
     await mount()
     await vi.waitFor(() => expect(container.textContent).toContain('67%'))
     expect(container.querySelectorAll('.dashboard-stat')[1]?.textContent).toContain('3')
+    expect(container.querySelectorAll('.dashboard-stat')[1]?.textContent).toContain('Прохождения ваших квизов')
+    expect(container.textContent).toContain('Результаты игроков, прошедших созданные вами квизы.')
     expect(container.textContent).not.toContain('Последние прохождения')
     expect(container.querySelector('a[href="/quizzes/7/attempts"]')).toBeNull()
     expect(container.textContent).not.toContain('Ваша коллекция')
