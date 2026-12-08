@@ -2,14 +2,29 @@
 
 namespace App\Models;
 
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Carbon;
 
+/**
+ * Музыкальный квиз, созданный пользователем.
+ *
+ * @property int $id Идентификатор квиза.
+ * @property int $user_id Идентификатор владельца квиза.
+ * @property string $title Название квиза.
+ * @property string|null $description Описание квиза.
+ * @property Carbon $created_at Время создания квиза.
+ * @property Carbon $updated_at Время последнего изменения квиза.
+ * @property-read User $user Владелец квиза.
+ * @property-read Collection<int, Question> $questions Вопросы квиза, упорядоченные по позиции.
+ * @property-read Collection<int, QuizAttempt> $attempts Попытки прохождения квиза.
+ */
+#[Fillable(['title', 'description'])]
 class Quiz extends Model
 {
-    protected $fillable = ['title', 'description'];
-
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);
