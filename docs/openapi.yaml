@@ -177,6 +177,71 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
 
+  /api/catalog/quizzes:
+    get:
+      tags: [Quizzes]
+      operationId: listPublishedQuizzes
+      summary: Получить каталог опубликованных квизов
+      description: Страница содержит не более 10 опубликованных квизов; доступна только вошедшим пользователям.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+            maxLength: 255
+        - name: sort
+          in: query
+          schema:
+            type: string
+            enum: [newest, oldest, title_asc, title_desc]
+            default: newest
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Страница опубликованных квизов с именами авторов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizCollectionEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/my/attempts:
+    get:
+      tags: [Quizzes]
+      operationId: listMyQuizAttempts
+      summary: Получить историю своих прохождений
+      description: Результаты текущего пользователя, новые первыми; по 20 записей на страницу.
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+      responses:
+        '200':
+          description: Страница результатов текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MyQuizAttemptPage'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
   /api/quizzes:
     get:
       tags: [Quizzes]
@@ -254,6 +319,38 @@ paths:
                 $ref: '#/components/schemas/QuizEnvelope'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/quizzes/{id}/publication:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    put:
+      tags: [Quizzes]
+      operationId: updateQuizPublication
+      summary: Опубликовать квиз или снять его с публикации
+      description: Новые квизы приватны; публикацию может менять только владелец.
+      security:
+        - sessionCookie: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuizPublicationRequest'
+      responses:
+        '200':
+          description: Обновленное состояние публикации
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -344,7 +441,7 @@ paths:
       tags: [Quizzes]
       operationId: getQuizForPlay
       summary: Получить квиз для прохождения
-      description: Варианты ответа не содержат признак правильного ответа.
+      description: Владелец может проходить любой свой квиз; другим пользователям доступны только опубликованные. Варианты не содержат признак правильного ответа.
       security:
         - sessionCookie: []
       responses:
@@ -379,7 +476,7 @@ paths:
       tags: [Quizzes]
       operationId: listQuizAttempts
       summary: История прохождений своего квиза
-      description: Новые прохождения первыми; по 20 записей на страницу.
+      description: Результаты игроков, новые первыми; по 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -419,11 +516,15 @@ paths:
       summary: Отправить ответы на квиз
       description: |
         Нужно передать ровно один ответ для каждого вопроса. `option_id: null`
-        означает пропущенный ответ. Результат вычисляется и сохраняется сервером.
-        Повтор с тем же `idempotency_key` и теми же ответами возвращает исходный
-        результат без новой записи даже после редактирования квиза. Повтор с тем
-        же ключом и другими ответами возвращает 409. Без ключа каждая успешная
-        отправка сохраняется как отдельное прохождение. История удаляется вместе
+        означает пропущенный ответ. Результат вычисляется сервером; в истории
+        сохраняется только первое прохождение данного квиза текущим пользователем.
+        Последующие прохождения возвращают текущий результат с `is_saved: false`,
+        не изменяя сохранённый результат.
+        Проходить квиз могут его владелец и вошедшие пользователи, если квиз
+        опубликован. Попытка связывается с текущим пользователем. Повтор с тем же
+        `idempotency_key` для сохранённого первого прохождения и теми же ответами
+        возвращает исходный результат даже после редактирования квиза. Повтор с тем
+        же ключом и другими ответами возвращает 409. История удаляется вместе
         с квизом; таймер проверяется только на клиенте.
       security:
         - sessionCookie: []
@@ -530,8 +631,8 @@ paths:
       operationId: createAudioPlaybackUrl
       summary: Получить временную ссылку для воспроизведения
       description: |
-        Ссылка выдается только владельцу квиза, в котором уже используется
-        указанный ключ аудио. Временная ссылка действует 5 минут.
+        Ссылка выдается владельцу или вошедшему пользователю, если аудио
+        используется в опубликованном квизе. Временная ссылка действует 5 минут.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -718,7 +819,7 @@ components:
             $ref: '#/components/schemas/PlayOption'
     Quiz:
       type: object
-      required: [id, title, description, created_at, updated_at]
+      required: [id, title, description, is_published, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -727,6 +828,11 @@ components:
         description:
           type: string
           nullable: true
+        is_published:
+          type: boolean
+        creator_name:
+          type: string
+          description: Имя автора присутствует в каталоге опубликованных квизов.
         created_at:
           type: string
           format: date-time
@@ -740,7 +846,7 @@ components:
             $ref: '#/components/schemas/Question'
     QuizForPlay:
       type: object
-      required: [id, title, description, questions]
+      required: [id, title, description, is_published, is_owner, questions]
       properties:
         id:
           type: integer
@@ -749,6 +855,11 @@ components:
         description:
           type: string
           nullable: true
+        is_published:
+          type: boolean
+        is_owner:
+          type: boolean
+          description: Текущий пользователь является автором квиза и может смотреть его историю прохождений.
         questions:
           type: array
           items:
@@ -798,17 +909,19 @@ components:
           type: integer
         attempt_count:
           type: integer
+          description: Количество сохранённых прохождений квизов, созданных текущим пользователем
         correct_percentage:
           type: integer
           nullable: true
           minimum: 0
           maximum: 100
+          description: Доля правильных ответов во всех сохранённых прохождениях своих квизов
         recent_attempts:
           type: array
           maxItems: 5
           items:
             type: object
-            required: [id, quiz_id, quiz_title, score, total, created_at]
+            required: [id, quiz_id, quiz_title, user_name, score, total, created_at]
             properties:
               id:
                 type: integer
@@ -816,6 +929,9 @@ components:
                 type: integer
               quiz_title:
                 type: string
+              user_name:
+                type: string
+                nullable: true
               score:
                 type: integer
               total:
@@ -950,10 +1066,13 @@ components:
           type: array
           items:
             type: object
-            required: [id, score, total, created_at]
+            required: [id, user_name, score, total, created_at]
             properties:
               id:
                 type: integer
+              user_name:
+                type: string
+                nullable: true
               score:
                 type: integer
               total:
@@ -973,6 +1092,45 @@ components:
               type: integer
             total:
               type: integer
+    MyQuizAttemptPage:
+      type: object
+      required: [data, meta]
+      properties:
+        data:
+          type: array
+          items:
+            type: object
+            required: [id, quiz_id, quiz_title, score, total, created_at]
+            properties:
+              id:
+                type: integer
+              quiz_id:
+                type: integer
+              quiz_title:
+                type: string
+              score:
+                type: integer
+              total:
+                type: integer
+              created_at:
+                type: string
+                format: date-time
+        meta:
+          type: object
+          required: [current_page, last_page, total]
+          properties:
+            current_page:
+              type: integer
+            last_page:
+              type: integer
+            total:
+              type: integer
+    QuizPublicationRequest:
+      type: object
+      required: [published]
+      properties:
+        published:
+          type: boolean
     CorrectAnswer:
       type: object
       required: [correct_option_id]
@@ -981,12 +1139,15 @@ components:
           type: integer
     QuizAttemptResult:
       type: object
-      required: [score, total, details]
+      required: [score, total, is_saved, details]
       properties:
         score:
           type: integer
         total:
           type: integer
+        is_saved:
+          type: boolean
+          description: Сохранён ли результат как первая попытка пользователя по квизу
         details:
           type: array
           items:

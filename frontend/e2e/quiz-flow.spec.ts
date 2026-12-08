@@ -4,8 +4,8 @@ import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { wavFixture } from './audio-fixtures.js'
 
-test('registers, creates, plays, scores, deletes and cleans up a quiz audio object', async ({ page }) => {
-  test.setTimeout(120_000)
+test('registers, shares, plays, scores, deletes and cleans up a quiz audio object', async ({ page, browser }) => {
+  test.setTimeout(180_000)
   const projectName = process.env.E2E_PROJECT_NAME
   const frontendPort = process.env.E2E_FRONTEND_PORT
   const minioPort = process.env.E2E_MINIO_PORT
@@ -14,6 +14,7 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   const quizTitle = `E2E квиз ${suffix}`
   const questionText = `Тестовый аудиофрагмент ${suffix}`
   const email = `e2e-${suffix}@example.test`
+  const playerEmail = `e2e-player-${suffix}@example.test`
 
   await page.goto('/register')
   await page.getByLabel('Имя').fill('E2E Tester')
@@ -56,6 +57,42 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
   const quizCard = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await expect(quizCard).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
+  await quizCard.getByRole('button', { name: 'Опубликовать' }).click()
+  await expect(quizCard.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible()
+
+  const playerContext = await browser.newContext()
+  try {
+    const playerPage = await playerContext.newPage()
+    await playerPage.goto(`/quizzes/${quizId}/play`)
+    await expect(playerPage).toHaveURL(/\/login\?redirect=/)
+    await playerPage.getByRole('link', { name: 'Создать аккаунт' }).click()
+    await expect(playerPage).toHaveURL(/\/register\?redirect=/)
+    await playerPage.getByLabel('Имя').fill('E2E Player')
+    await playerPage.getByLabel('Электронная почта').fill(playerEmail)
+    await playerPage.locator('input[name="password"]').fill('local-e2e-password-123')
+    await playerPage.getByLabel('Повторите пароль').fill('local-e2e-password-123')
+    await playerPage.getByRole('button', { name: 'Зарегистрироваться' }).click()
+    await expect(playerPage).toHaveURL(new RegExp(`/quizzes/${quizId}/play$`))
+    await expect(playerPage.getByRole('heading', { name: questionText })).toBeVisible()
+
+    const playerPlaybackPromise = playerPage.waitForResponse((response) =>
+      response.url().endsWith('/api/audio/playback-url') && response.request().method() === 'POST',
+    )
+    await playerPage.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+    expect((await playerPlaybackPromise).ok()).toBe(true)
+    await expect(playerPage.getByText('ВРЕМЯ НА ОТВЕТ', { exact: true })).toBeVisible()
+    await playerPage.locator('.play-options label.play-option').first().click()
+    await expect(playerPage.getByText('Верно!', { exact: true })).toBeVisible()
+    await playerPage.getByRole('button', { name: 'Посмотреть результат' }).click()
+    await playerPage.getByRole('link', { name: 'Мои прохождения' }).click()
+    await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
+    await playerPage.goto('/catalog')
+    await playerPage.getByLabel('Поиск по названию').fill(suffix)
+    await expect(playerPage.locator('li.quiz-card').filter({ hasText: quizTitle })).toBeVisible()
+  } finally {
+    await playerContext.close()
+  }
+
   await quizCard.getByRole('link', { name: 'Пройти' }).click()
   await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
 
@@ -89,13 +126,16 @@ test('registers, creates, plays, scores, deletes and cleans up a quiz audio obje
 
   await page.getByRole('link', { name: 'История прохождений' }).click()
   await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts\\?`))
-  await expect(page.getByText('Правильных ответов: 1 из 1')).toBeVisible()
+  await expect(page.getByText('Правильных ответов: 1 из 1')).toHaveCount(2)
 
-  await page.getByRole('link', { name: 'К списку квизов' }).click()
+  await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Мои квизы' }).click()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
   await page.goto('/')
   await expect(page.getByText('100%', { exact: true })).toBeVisible()
-  await expect(page.getByRole('link', { name: quizTitle })).toBeVisible()
+  await page.goto('/my-attempts')
+  await page.getByRole('tab', { name: 'Прохождения моих квизов' }).click()
+  await expect(page.getByRole('link', { name: quizTitle })).toHaveCount(2)
+  await expect(page.getByText('E2E Player', { exact: true })).toBeVisible()
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await quizToDelete.getByRole('button', { name: 'Удалить' }).click()

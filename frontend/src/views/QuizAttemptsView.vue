@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import axios from 'axios'
+import { RouterLink, useRoute } from 'vue-router'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useQuizStore, type QuizAttemptHistoryPage } from '../stores/quiz'
 
 const route = useRoute()
@@ -8,6 +10,7 @@ const store = useQuizStore()
 const history = ref<QuizAttemptHistoryPage | null>(null)
 const loading = ref(false)
 const error = ref('')
+const forbidden = ref(false)
 const page = ref(1)
 let generation = 0
 
@@ -16,6 +19,7 @@ async function load(): Promise<void> {
   const id = Number(route.params.id)
   history.value = null
   error.value = ''
+  forbidden.value = false
   if (!Number.isSafeInteger(id) || id < 1) {
     error.value = 'Некорректный адрес квиза.'
     loading.value = false
@@ -26,8 +30,11 @@ async function load(): Promise<void> {
   try {
     const result = await store.loadAttempts(id, page.value)
     if (generation === currentGeneration) history.value = result
-  } catch {
-    if (generation === currentGeneration) error.value = 'Не удалось загрузить историю прохождений.'
+  } catch (caught) {
+    if (generation === currentGeneration) {
+      forbidden.value = axios.isAxiosError(caught) && [403, 404].includes(caught.response?.status ?? 0)
+      if (!forbidden.value) error.value = 'Не удалось загрузить историю прохождений.'
+    }
   } finally {
     if (generation === currentGeneration) loading.value = false
   }
@@ -52,14 +59,21 @@ function formatDate(value: string): string {
   <section class="page-stack">
     <div class="page-heading">
       <div>
-        <p class="eyebrow">История прохождений</p>
+        <Breadcrumbs :items="[
+          { label: 'Кабинет', to: '/' },
+          { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
+          { label: 'История прохождений' },
+        ]" />
         <h1 class="page-title">{{ history?.meta.quiz_title ?? 'Квиз' }}</h1>
         <p class="page-description">Результаты сохраняются на момент прохождения.</p>
       </div>
-      <RouterLink :to="{ name: 'quizzes', query: route.query }" class="button button-secondary">К списку квизов</RouterLink>
     </div>
 
     <p v-if="loading" role="status" class="panel muted">Загрузка истории…</p>
+    <div v-else-if="forbidden" class="panel">
+      <p role="alert" class="notice notice-error">История прохождений этого квиза доступна только его автору.</p>
+      <RouterLink :to="{ name: 'my-attempts' }" class="button button-secondary mt-5">Мои прохождения</RouterLink>
+    </div>
     <div v-else-if="error" class="panel">
       <p role="alert" class="notice notice-error">{{ error }}</p>
       <button type="button" class="button button-secondary mt-5" @click="load">Попробовать ещё раз</button>
@@ -70,6 +84,7 @@ function formatDate(value: string): string {
       </div>
       <ol v-else class="page-stack">
         <li v-for="attempt in history.data" :key="attempt.id" class="panel">
+          <p class="eyebrow">{{ attempt.user_name ?? 'Пользователь не указан' }}</p>
           <time :datetime="attempt.created_at" class="muted">{{ formatDate(attempt.created_at) }}</time>
           <p class="section-title mt-3">Правильных ответов: {{ attempt.score }} из {{ attempt.total }}</p>
         </li>

@@ -4,6 +4,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import draggable from 'vuedraggable'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import QuestionCard from '../components/QuestionCard.vue'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
@@ -303,9 +304,13 @@ onBeforeUnmount(() => {
 <template>
   <section class="page-stack">
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <Breadcrumbs :items="[
+      { label: 'Кабинет', to: '/' },
+      { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
+      { label: activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' },
+    ]" />
     <div>
       <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
-      <RouterLink v-else :to="{ name: 'quizzes', query: route.query }" class="text-link text-sm">← К списку квизов</RouterLink>
       <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
       <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и варианты ответа.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
     </div>

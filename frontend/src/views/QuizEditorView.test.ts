@@ -146,7 +146,7 @@ describe('quiz editor', () => {
 
   it('keeps a replacement editor open when discarding its selection is cancelled', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: { data: {
-      id: 8, title: 'Квиз', description: null, updated_at: '2026-01-01',
+      id: 8, title: 'Квиз', description: null, is_published: false, updated_at: '2026-01-01',
       questions: [{ id: 1, text: 'Вопрос', audio_path: 'quiz-audio/original.wav',
         options: [{ text: 'Да', is_correct: true }, { text: 'Нет', is_correct: false }] }],
     } } })
@@ -195,7 +195,7 @@ describe('quiz editor', () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
     vi.mocked(api.post).mockImplementation(async (url) => {
       if (url === '/audio/upload-url') return { data: { data: { upload_url: 'https://storage.test/audio', object_key: 'audio/new.wav', headers: {} } } }
-      return { data: { data: { id: 7, title: 'Музыка', description: null, questions: [] } } }
+      return { data: { data: { id: 7, title: 'Музыка', description: null, is_published: false, questions: [] } } }
     })
     await setValue(container.querySelector('input[maxlength="255"]')!, 'Музыка')
     button('Редактировать').click()
@@ -265,7 +265,7 @@ describe('quiz editor', () => {
 
   it('preserves the original saved audio when a replacement is cancelled', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: { data: {
-      id: 8, title: 'Квиз', description: null, updated_at: '2026-01-01',
+      id: 8, title: 'Квиз', description: null, is_published: false, updated_at: '2026-01-01',
       questions: [{ id: 1, text: 'Вопрос', audio_path: 'quiz-audio/original.wav',
         options: [{ text: 'Да', is_correct: true }, { text: 'Нет', is_correct: false }] }],
     } } })
@@ -312,7 +312,7 @@ describe('quiz editor', () => {
 
   it('warns when a restored draft was based on an older server version', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: { data: {
-      id: 8, title: 'На сервере', description: null, updated_at: 'new-version', questions: [],
+      id: 8, title: 'На сервере', description: null, is_published: false, updated_at: 'new-version', questions: [],
     } } })
     await writeDraft('1:quiz:8', {
       version: 1, title: 'Черновик', description: '', serverUpdatedAt: 'old-version', questions: [newQuestion()],

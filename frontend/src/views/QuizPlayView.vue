@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import AudioPlayer from '../components/AudioPlayer.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useQuizStore, type QuizAttemptResult, type QuizForPlay } from '../stores/quiz'
 
 const QUESTION_TIME_SECONDS = 20
@@ -168,9 +169,9 @@ function optionText(questionId: number, optionId: number): string {
 
 <template>
   <section class="page-stack play-page">
+    <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'Прохождение квиза' }]" />
     <div class="play-quiz-heading">
       <div>
-        <p class="play-eyebrow">ПРОХОЖДЕНИЕ КВИЗА</p>
         <h1 class="page-title">{{ quiz?.title ?? 'Квиз' }}</h1>
       </div>
       <p v-if="quiz?.description" class="page-description">{{ quiz.description }}</p>
@@ -184,6 +185,11 @@ function optionText(questionId: number, optionId: number): string {
         <p class="play-eyebrow">РЕЗУЛЬТАТ</p>
         <h2 class="section-title">Правильных ответов: {{ result.score }} из {{ result.total }}</h2>
       </div>
+      <p role="status" class="notice" :class="{ 'notice-success': result.is_saved }">
+        {{ result.is_saved
+          ? 'В историю сохранён ваш первый результат по этому квизу.'
+          : 'Это прохождение не изменило историю: в ней сохранён результат вашего первого прохождения.' }}
+      </p>
       <ol class="play-review-list">
         <li v-for="detail in result.details" :key="detail.question_id" class="play-review-card">
           <h3>{{ quiz.questions.find((question) => question.id === detail.question_id)?.text }}</h3>
@@ -199,7 +205,8 @@ function optionText(questionId: number, optionId: number): string {
       </ol>
       <div class="editor-actions">
         <RouterLink :to="{ name: 'quizzes', query: route.query }" class="button button-primary">К списку квизов</RouterLink>
-        <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
+        <RouterLink v-if="quiz.is_owner" :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
+        <RouterLink v-else :to="{ name: 'my-attempts' }" class="button button-secondary">Мои прохождения</RouterLink>
       </div>
     </div>
 

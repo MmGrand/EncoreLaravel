@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, nextTick, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
 const props = defineProps<{
@@ -9,6 +9,7 @@ const props = defineProps<{
 }>()
 
 const auth = useAuthStore()
+const route = useRoute()
 const router = useRouter()
 const name = ref('')
 const email = ref('')
@@ -77,7 +78,17 @@ async function submit(): Promise<void> {
       await auth.login({ email: email.value, password: password.value })
     }
 
-    await router.replace({ name: 'home' })
+    const redirect = route.query.redirect
+    const redirectPath = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
+      ? redirect
+      : null
+    const destination = redirectPath ? router.resolve(redirectPath) : null
+    const destinationName = destination?.name
+    if (redirectPath && destinationName !== 'login' && destinationName !== 'register') {
+      await router.replace(redirectPath)
+    } else {
+      await router.replace({ name: 'home' })
+    }
   } catch (error) {
     errorMessage.value = getErrorMessage(error)
   } finally {
@@ -148,7 +159,7 @@ async function submit(): Promise<void> {
 
         <p class="muted mt-7 text-center text-sm">
           {{ isRegistering ? 'Уже есть аккаунт?' : 'Впервые здесь?' }}
-          <RouterLink :to="{ name: isRegistering ? 'login' : 'register' }" class="text-link ml-1">
+          <RouterLink :to="{ name: isRegistering ? 'login' : 'register', query: route.query }" class="text-link ml-1">
             {{ isRegistering ? 'Войти' : 'Создать аккаунт' }}
           </RouterLink>
         </p>

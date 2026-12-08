@@ -19,9 +19,11 @@ describe('app navigation', () => {
         { path: '/login', name: 'login', component: { template: '<div />' } },
         { path: '/register', name: 'register', component: { template: '<div />' } },
         { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
+        { path: '/catalog', name: 'quiz-catalog', component: { template: '<div />' } },
+        { path: '/my-attempts', name: 'my-attempts', component: { template: '<div />' } },
       ],
     })
-    await router.push('/login')
+    await router.push('/login?redirect=%2Fquizzes%2F9%2Fplay')
     await router.isReady()
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -31,6 +33,8 @@ describe('app navigation', () => {
     app.mount(container)
 
     expect(container.querySelector('nav')?.textContent).toContain('Регистрация')
+    expect(container.querySelector<HTMLAnchorElement>('a[href*="/register"]')?.getAttribute('href'))
+      .toBe('/register?redirect=/quizzes/9/play')
     expect(container.querySelector('.shell-header .volume-control')).not.toBeNull()
     const volumeButton = container.querySelector<HTMLButtonElement>('[aria-label="Выключить звук"]')
     const volumeControl = container.querySelector('.volume-control')!

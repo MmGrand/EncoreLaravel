@@ -16,6 +16,7 @@ async function mount(): Promise<void> {
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
+      { path: '/my/attempts', name: 'my-attempts', component: { template: '<div />' } },
       { path: '/quizzes/:id/attempts', component: QuizAttemptsView },
     ],
   })
@@ -30,7 +31,7 @@ async function mount(): Promise<void> {
 function history(page: number) {
   return {
     data: {
-      data: [{ id: page, score: page, total: 3, created_at: '2026-12-07T10:00:00.000000Z' }],
+      data: [{ id: page, user_name: 'Музыкальный игрок', score: page, total: 3, created_at: '2026-12-07T10:00:00.000000Z' }],
       meta: { quiz_title: 'Музыка', current_page: page, last_page: 2, total: 2 },
     },
   }
@@ -47,6 +48,7 @@ describe('quiz attempt history', () => {
     vi.mocked(api.get).mockResolvedValueOnce(history(1)).mockResolvedValueOnce(history(2))
     await mount()
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 3'))
+    expect(container.textContent).toContain('Музыкальный игрок')
     expect(container.textContent).toContain('Музыка')
     const next = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Далее'))!
     next.click()
@@ -65,5 +67,13 @@ describe('quiz attempt history', () => {
     container.querySelector<HTMLButtonElement>('button')!.click()
     await nextTick()
     await vi.waitFor(() => expect(container.textContent).toContain('пока нет завершённых прохождений'))
+  })
+
+  it('explains that the history is owner-only when the API denies access', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+    await mount()
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('только его автору'))
+    expect(container.textContent).not.toContain('Не удалось')
+    expect(container.querySelector('a[href="/my/attempts"]')).not.toBeNull()
   })
 })

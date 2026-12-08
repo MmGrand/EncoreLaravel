@@ -35,6 +35,7 @@ class QuizAttemptConcurrencyTest extends TestCase
                 'chosen_option_id' => $correct->id,
                 'is_correct' => true,
             ]],
+            'is_saved' => true,
         ];
         $workerData = json_encode([
             'user_id' => $user->id, 'quiz_id' => $quiz->id, 'payload' => $payload, 'expected' => $expected,

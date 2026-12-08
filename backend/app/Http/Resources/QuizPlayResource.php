@@ -13,6 +13,8 @@ class QuizPlayResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
+            'is_published' => $this->is_published,
+            'is_owner' => $this->user_id === $request->user()?->id,
             'questions' => $this->whenLoaded('questions', fn () => $this->questions->map(fn ($question) => [
                 'id' => $question->id,
                 'text' => $question->text,

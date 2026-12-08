@@ -3,6 +3,8 @@ import AuthView from '../views/AuthView.vue'
 import DashboardView from '../views/DashboardView.vue'
 import QuizListView from '../views/QuizListView.vue'
 import QuizPlayView from '../views/QuizPlayView.vue'
+import QuizCatalogView from '../views/QuizCatalogView.vue'
+import MyQuizAttemptsView from '../views/MyQuizAttemptsView.vue'
 import { useAuthStore } from '../stores/auth'
 
 export const router = createRouter({
@@ -12,6 +14,18 @@ export const router = createRouter({
       path: '/quizzes',
       name: 'quizzes',
       component: QuizListView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/catalog',
+      name: 'quiz-catalog',
+      component: QuizCatalogView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/my-attempts',
+      name: 'my-attempts',
+      component: MyQuizAttemptsView,
       meta: { requiresAuth: true },
     },
     {
@@ -73,7 +87,7 @@ router.beforeEach(async (to) => {
   }
 
   if (to.meta.requiresAuth && !auth.user) {
-    return { name: 'login' }
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
 
   if (to.meta.guestOnly && auth.user) {
