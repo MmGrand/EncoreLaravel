@@ -410,7 +410,8 @@ class QuizTest extends TestCase
 
         $changed['idempotency_key'] = '8fc15c50-73fd-48ef-9ca4-397ced1fda23';
         $this->postJson($url, $changed)->assertOk()
-            ->assertJsonPath('score', 0)->assertJsonPath('is_saved', false);
+            ->assertJsonPath('score', 1)->assertJsonPath('is_saved', false)
+            ->assertJsonPath('details.0.is_correct', true);
         unset($request['idempotency_key']);
         $this->postJson($url, $request)->assertOk()
             ->assertJsonPath('score', 0)->assertJsonPath('is_saved', false);
