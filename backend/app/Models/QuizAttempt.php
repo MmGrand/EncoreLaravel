@@ -15,6 +15,7 @@ use Illuminate\Support\Carbon;
  * @property int|null $user_id Идентификатор игрока.
  * @property int $score Количество набранных баллов.
  * @property int $total Общее количество баллов.
+ * @property int|null $duration_ms Суммарное время ответов в миллисекундах.
  * @property string|null $idempotency_key Ключ для защиты повторной отправки результата.
  * @property string|null $answers_hash Хеш ответов для проверки повторного запроса.
  * @property array<string, mixed>|null $result_snapshot Снимок результата попытки.
@@ -22,7 +23,7 @@ use Illuminate\Support\Carbon;
  * @property-read Quiz $quiz Квиз, результат прохождения которого сохранён.
  * @property-read User|null $user Пользователь, прошедший квиз.
  */
-#[Fillable(['user_id', 'score', 'total', 'idempotency_key', 'answers_hash', 'result_snapshot', 'created_at'])]
+#[Fillable(['user_id', 'score', 'total', 'duration_ms', 'idempotency_key', 'answers_hash', 'result_snapshot', 'created_at'])]
 class QuizAttempt extends Model
 {
     public $timestamps = false;

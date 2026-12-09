@@ -53,6 +53,12 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/quizzes/:id/leaderboard',
+      name: 'quiz-leaderboard',
+      component: () => import('../views/QuizLeaderboardView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/',
       name: 'home',
       component: DashboardView,

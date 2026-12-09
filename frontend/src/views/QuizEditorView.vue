@@ -19,6 +19,7 @@ const auth = useAuthStore()
 const { title, description, questions, serverUpdatedAt, populate, snapshot, restore } = useQuizDraft()
 const loading = ref(false)
 const ready = ref(false)
+const questionsLocked = ref(false)
 const saving = ref(false)
 const processing = ref(false)
 const audioDirty = ref(false)
@@ -94,7 +95,9 @@ onMounted(async () => {
     quizId = id
     loading.value = true
     try {
-      populate(await store.load(id))
+      const loaded = await store.load(id)
+      questionsLocked.value = loaded.questions_locked === true
+      populate(loaded)
     } catch {
       error.value = 'Не удалось загрузить квиз.'
       return
@@ -327,6 +330,8 @@ onBeforeUnmount(() => {
         <button type="button" class="button button-secondary" @click="discardDraft">Удалить черновик</button>
       </div>
     </div>
+    <p v-if="questionsLocked" class="notice">Рейтинговое прохождение уже началось. Вопросы и аудио изменить нельзя; название и описание можно сохранить.</p>
+    <p v-else-if="quizId" class="muted">После начала первого рейтингового прохождения вопросы и аудио изменить нельзя.</p>
     <form v-if="ready" class="space-y-6" novalidate @submit.prevent="!activeQuestion && save()">
       <fieldset :disabled="saving || processing" class="space-y-6">
         <template v-if="activeQuestion">

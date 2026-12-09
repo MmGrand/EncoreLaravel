@@ -26,6 +26,7 @@ describe('quiz deletion', () => {
         { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
         { path: '/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+        { path: '/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
       ],
     })
     await router.push('/')
@@ -35,6 +36,7 @@ describe('quiz deletion', () => {
     const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
     app.mount(container)
     await vi.waitFor(() => expect(container.querySelector('button.danger-link')).not.toBeNull())
+    expect(Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')?.getAttribute('href')).toBe('/7/leaderboard')
     const deleteButton = container.querySelector<HTMLButtonElement>('button.danger-link')!
     deleteButton.click()
     await nextTick()
@@ -72,6 +74,7 @@ describe('quiz publication', () => {
         { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div />' } },
         { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/quizzes/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+        { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
         { path: '/quizzes/new', name: 'quiz-create', component: { template: '<div />' } },
       ],
     })
@@ -174,6 +177,7 @@ describe('quiz search and pagination', () => {
         { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
         { path: '/:id/attempts', name: 'quiz-attempts', component: QuizAttemptsView },
         { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+        { path: '/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
       ],
     })
     await router.push('/quizzes?page=2')
@@ -221,6 +225,7 @@ describe('quiz search and pagination', () => {
         { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
         { path: '/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+        { path: '/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
       ],
     })
     await router.push('/quizzes?search=музыка&sort=oldest&page=2')

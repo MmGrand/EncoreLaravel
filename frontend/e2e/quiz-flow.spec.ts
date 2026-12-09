@@ -74,17 +74,23 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await playerPage.getByRole('button', { name: 'Зарегистрироваться' }).click()
     await expect(playerPage).toHaveURL(new RegExp(`/quizzes/${quizId}/play$`))
     await expect(playerPage.getByRole('heading', { name: questionText })).toBeVisible()
+    await expect(playerPage.getByText('НАЖМИТЕ PLAY ДЛЯ СТАРТА', { exact: true })).toBeVisible()
 
     const playerPlaybackPromise = playerPage.waitForResponse((response) =>
       response.url().endsWith('/api/audio/playback-url') && response.request().method() === 'POST',
     )
     await playerPage.getByRole('button', { name: 'Воспроизвести аудио' }).click()
     expect((await playerPlaybackPromise).ok()).toBe(true)
-    await expect(playerPage.getByText('ВРЕМЯ НА ОТВЕТ', { exact: true })).toBeVisible()
-    await playerPage.locator('.play-options label.play-option').first().click()
-    await expect(playerPage.getByText('Верно!', { exact: true })).toBeVisible()
+    await expect(playerPage.getByRole('timer')).toBeVisible()
+    await expect(playerPage.getByRole('radio', { name: /Тестовый тон/ })).toBeEnabled()
+    await playerPage.getByText('Тестовый тон', { exact: true }).click()
     await playerPage.getByRole('button', { name: 'Посмотреть результат' }).click()
-    await playerPage.getByRole('link', { name: 'Мои прохождения' }).click()
+    await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
+    await playerPage.goto('/catalog')
+    await playerPage.getByLabel('Поиск по названию').fill(suffix)
+    await playerPage.locator('li.quiz-card').filter({ hasText: quizTitle }).getByRole('link', { name: 'Турнирная таблица' }).click()
+    await expect(playerPage.getByText('Место 1 · E2E Player')).toBeVisible()
+    await playerPage.goto('/my-attempts')
     await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
     await playerPage.goto('/catalog')
     await playerPage.getByLabel('Поиск по названию').fill(suffix)
@@ -93,6 +99,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await playerContext.close()
   }
 
+  const quizListUrl = new URL(page.url())
   await quizCard.getByRole('link', { name: 'Пройти' }).click()
   await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
 
@@ -124,6 +131,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const attemptResult = await attemptResponse.json() as { score: number; total: number }
   expect(attemptResult).toMatchObject({ score: 1, total: 1 })
 
+  await expect(page.getByRole('link', { name: 'К списку квизов' })).toHaveAttribute('href', `${quizListUrl.pathname}${quizListUrl.search}`)
   await page.getByRole('link', { name: 'История прохождений' }).click()
   await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts\\?`))
   await expect(page.getByText('Правильных ответов: 1 из 1')).toHaveCount(2)

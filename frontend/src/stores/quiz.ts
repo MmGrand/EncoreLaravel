@@ -52,6 +52,7 @@ export interface QuizStatistics {
 
 export interface Quiz extends QuizSummary {
   updated_at?: string
+  questions_locked?: boolean
   questions: QuizQuestion[]
 }
 
@@ -72,7 +73,29 @@ export interface QuizPlayQuestion {
 
 export interface QuizForPlay extends Omit<QuizSummary, 'creator_name'> {
   is_owner: boolean
+  ranked?: boolean
   questions: QuizPlayQuestion[]
+}
+
+export interface RankedAnswer extends QuizAttemptDetail {
+  duration_ms: number
+}
+
+export interface RankedResult extends QuizAttemptResult {
+  duration_ms: number
+  details: RankedAnswer[]
+  questions: QuizPlayQuestion[]
+}
+
+export type RankedPlayState =
+  | { status: 'ready'; total: number; question: QuizPlayQuestion | null }
+  | { status: 'question'; total: number; index: number; remaining_ms: number; question: QuizPlayQuestion }
+  | { status: 'answered'; total: number; index: number; question: QuizPlayQuestion; answer: RankedAnswer; next_question: QuizPlayQuestion | null }
+  | { status: 'completed'; total: number; result: RankedResult }
+
+export interface LeaderboardPage {
+  data: Array<{ id: number; place: number; user_name: string; score: number; total: number; duration_ms: number }>
+  meta: { quiz_title: string; current_page: number; last_page: number; total: number }
 }
 
 export interface QuizAttemptAnswer {
@@ -171,6 +194,22 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data.data
   }
 
+  async function loadRankedPlay(id: number): Promise<RankedPlayState> {
+    return (await api.get<RankedPlayState>(`/quizzes/${id}/ranked-play`)).data
+  }
+
+  async function startRankedQuestion(id: number): Promise<RankedPlayState> {
+    return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions`)).data
+  }
+
+  async function answerRankedQuestion(id: number, questionId: number, optionId: number): Promise<RankedPlayState> {
+    return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions/${questionId}/answer`, { option_id: optionId })).data
+  }
+
+  async function loadLeaderboard(id: number, page: number): Promise<LeaderboardPage> {
+    return (await api.get<LeaderboardPage>(`/quizzes/${id}/leaderboard`, { params: { page } })).data
+  }
+
   async function submitAttempt(id: number, answers: QuizAttemptAnswer[], idempotencyKey: string): Promise<QuizAttemptResult> {
     const response = await api.post<QuizAttemptResult>(`/quizzes/${id}/attempts`, {
       answers,
@@ -219,6 +258,10 @@ export const useQuizStore = defineStore('quiz', () => {
     loadStatistics,
     load,
     loadForPlay,
+    loadRankedPlay,
+    startRankedQuestion,
+    answerRankedQuestion,
+    loadLeaderboard,
     submitAttempt,
     loadAttempts,
     loadMyAttempts,
