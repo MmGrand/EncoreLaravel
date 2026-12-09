@@ -109,9 +109,10 @@ input[type="range"]::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; bo
 .quiz-card-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; margin-top: auto; }
 .quiz-card-actions > .button { min-height: 2.5rem; padding: .5rem .95rem; }
 .quiz-card-links { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem 1rem; font-size: .875rem; }
-.dashboard-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
-.dashboard-stat { display: grid; gap: .75rem; min-width: 0; padding: 1.25rem; border-radius: 1rem; background: var(--surface-raised); }
-.dashboard-stat dd { font-size: clamp(1.75rem, 3vw, 2.5rem); font-weight: 800; letter-spacing: -.04em; line-height: 1; }
+.profile-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1px; overflow: hidden; border: 1px solid var(--border); border-radius: .9rem; background: var(--border); }
+.profile-metrics > div { display: flex; flex-direction: column-reverse; justify-content: flex-end; gap: .5rem; min-width: 0; padding: clamp(.85rem, 2.5vw, 1.4rem); background: var(--surface-raised); }
+.profile-metrics dt { color: var(--muted); font-size: .875rem; overflow-wrap: anywhere; }
+.profile-metrics dd { color: var(--accent-strong); font-size: clamp(1.5rem, 3vw, 2.4rem); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -.04em; line-height: 1; }
 .dashboard-attempt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; padding: 1rem 0; border-top: 1px solid var(--border); }
 .dashboard-attempt a { overflow-wrap: anywhere; }
 .dashboard-attempt p { font-size: .875rem; }
@@ -148,8 +149,8 @@ input[type="range"]::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; bo
   .auth-layout { grid-template-columns: 1fr; }
   .auth-intro { gap: 1.5rem; }
   .page-heading .button { width: 100%; }
-  .dashboard-stats { grid-template-columns: 1fr; }
-  .dashboard-stat { grid-template-columns: 1fr auto; align-items: center; }
+  .profile-metrics { grid-template-columns: 1fr; }
+  .profile-metrics > div { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .8rem; }
 }
 @media (max-width: 360px) {
   .audio-time-separator { display: none; }

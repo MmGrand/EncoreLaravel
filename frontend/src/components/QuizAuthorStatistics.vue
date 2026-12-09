@@ -27,20 +27,23 @@ onBeforeUnmount(() => { generation++ })
 </script>
 
 <template>
-  <section class="panel page-stack" aria-labelledby="author-statistics-title">
+  <p v-if="statisticsLoading" role="status" class="muted">Загрузка статистики…</p>
+  <div v-else-if="statisticsError" role="alert" class="notice notice-error">
+    {{ statisticsError }}
+    <button type="button" class="text-link" @click="loadStatistics">Повторить</button>
+  </div>
+  <dl v-else-if="statistics" class="profile-metrics">
     <div>
-      <h2 id="author-statistics-title" class="section-title">Статистика ваших квизов</h2>
-      <p class="muted mt-2">Результаты игроков, прошедших созданные вами квизы.</p>
+      <dt>Созданные квизы</dt>
+      <dd>{{ statistics.quiz_count }}</dd>
     </div>
-    <p v-if="statisticsLoading" role="status" class="muted">Загрузка статистики…</p>
-    <div v-else-if="statisticsError" role="alert" class="notice notice-error">
-      {{ statisticsError }}
-      <button type="button" class="text-link" @click="loadStatistics">Повторить</button>
+    <div>
+      <dt>Прохождения ваших квизов</dt>
+      <dd>{{ statistics.attempt_count }}</dd>
     </div>
-    <dl v-else-if="statistics" class="dashboard-stats">
-      <div class="dashboard-stat"><dt class="muted">Созданные квизы</dt><dd>{{ statistics.quiz_count }}</dd></div>
-      <div class="dashboard-stat"><dt class="muted">Прохождения ваших квизов</dt><dd>{{ statistics.attempt_count }}</dd></div>
-      <div class="dashboard-stat"><dt class="muted">Точность ответов игроков</dt><dd>{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd></div>
-    </dl>
-  </section>
+    <div>
+      <dt>Точность ответов игроков</dt>
+      <dd>{{ statistics.correct_percentage === null ? '—' : `${statistics.correct_percentage}%` }}</dd>
+    </div>
+  </dl>
 </template>

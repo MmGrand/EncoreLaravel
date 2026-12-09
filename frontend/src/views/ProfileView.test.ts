@@ -126,6 +126,7 @@ describe('player profile', () => {
     expect(container.querySelector('img')).toBeNull()
     expect(button('Редактировать')).toBeUndefined()
     expect(button('Выйти')).toBeUndefined()
+    expect(container.querySelector('[role="tablist"]')).toBeNull()
     expect(loadStatistics).not.toHaveBeenCalled()
     expect(container.textContent).toContain('75%')
     expect(container.querySelector('a[href="/quizzes/17/play"]')?.textContent).toBe('Винил')
@@ -137,13 +138,39 @@ describe('player profile', () => {
     expect(api.get).toHaveBeenLastCalledWith('/profiles/9')
   })
 
-  it('shows author statistics in the owner profile and allows retrying logout', async () => {
+  it('switches the owner statistics with the keyboard and loads the author summary once', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: profile } })
+    const { loadStatistics } = await mount('/profile')
+    await vi.waitFor(() => expect(button('Обзор')?.getAttribute('aria-selected')).toBe('true'))
+    const overview = button('Обзор')
+    const author = button('Мои квизы')
+    const overviewPanel = container.querySelector<HTMLElement>('#profile-stats-overview-panel')!
+    const authorPanel = container.querySelector<HTMLElement>('#profile-stats-author-panel')!
+    expect(authorPanel.style.display).toBe('none')
+    expect(loadStatistics).not.toHaveBeenCalled()
+
+    overview.focus()
+    overview.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+    await vi.waitFor(() => {
+      expect(document.activeElement).toBe(author)
+      expect(authorPanel.textContent).toContain('25%')
+    })
+    expect(overviewPanel.style.display).toBe('none')
+    expect(author.getAttribute('aria-selected')).toBe('true')
+
+    author.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }))
+    await vi.waitFor(() => expect(document.activeElement).toBe(overview))
+    expect(authorPanel.style.display).toBe('none')
+    author.click()
+    await nextTick()
+    expect(authorPanel.style.display).not.toBe('none')
+    expect(loadStatistics).toHaveBeenCalledOnce()
+  })
+
+  it('allows retrying logout from the owner profile', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: { data: profile } })
     vi.mocked(api.post).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
     const { router, auth } = await mount('/profile')
-    await vi.waitFor(() => {
-      expect(container.querySelector('[aria-labelledby="author-statistics-title"]')?.textContent).toContain('25%')
-    })
 
     button('Выйти').click()
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('Не удалось выйти'))

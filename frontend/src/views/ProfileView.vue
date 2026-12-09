@@ -3,7 +3,7 @@ import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import QuizAuthorStatistics from '../components/QuizAuthorStatistics.vue'
+import ProfileStatistics from '../components/ProfileStatistics.vue'
 import { api } from '../lib/api'
 import { useAuthStore } from '../stores/auth'
 
@@ -260,17 +260,7 @@ async function signOut(): Promise<void> {
         </fieldset>
       </form>
 
-      <section class="panel page-stack" aria-labelledby="profile-stats-title">
-        <h2 id="profile-stats-title" class="section-title">Статистика игрока</h2>
-        <dl class="dashboard-stats">
-          <div class="dashboard-stat"><dt class="muted">Опубликованные квизы</dt><dd>{{ profile.statistics.published_quiz_count }}</dd></div>
-          <div class="dashboard-stat"><dt class="muted">Зачётные игры в опубликованных квизах</dt><dd>{{ profile.statistics.ranked_game_count }}</dd></div>
-          <div class="dashboard-stat">
-            <dt class="muted">Точность ответов</dt>
-            <dd>{{ profile.statistics.correct_percentage === null ? '—' : `${profile.statistics.correct_percentage}%` }}</dd>
-          </div>
-        </dl>
-      </section>
+      <ProfileStatistics :statistics="profile.statistics" :is-own="isOwn" />
 
       <section class="panel page-stack" aria-labelledby="profile-quizzes-title">
         <h2 id="profile-quizzes-title" class="section-title">Квизы автора</h2>
@@ -282,7 +272,6 @@ async function signOut(): Promise<void> {
         <p v-else class="muted">Пока нет опубликованных квизов.</p>
       </section>
     </template>
-    <QuizAuthorStatistics v-if="isOwn" />
   </section>
 </template>
 
