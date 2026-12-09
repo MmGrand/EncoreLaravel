@@ -28,6 +28,7 @@ class QuizAttemptWriter
         return DB::transaction(function () use ($user, $id, $data, $answers, $hash): array {
             $quiz = Quiz::query()->lockForUpdate()->findOrFail($id);
             abort_unless(Gate::forUser($user)->allows('play', $quiz), 404);
+            abort_unless($quiz->user_id === $user->id || $quiz->attempts()->where('user_id', $user->id)->exists(), 403, 'Сначала завершите рейтинговое прохождение.');
             $key = $data['idempotency_key'] ?? null;
 
             if ($key !== null) {

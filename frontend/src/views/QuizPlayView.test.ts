@@ -13,13 +13,16 @@ vi.mock('../components/AudioPlayer.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      props: ['savedPath'],
+      props: ['savedPath', 'beforePlay'],
       emits: ['started'],
       setup(props, { emit }) {
         return () => h('button', {
           type: 'button',
           'data-audio-path': props.savedPath,
-          onClick: () => emit('started'),
+          onClick: async () => {
+            if (props.beforePlay) await props.beforePlay()
+            emit('started')
+          },
         }, 'Воспроизвести трек')
       },
     }),
@@ -80,6 +83,7 @@ async function mount(waitForLoaded = true): Promise<void> {
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
       { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
+      { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
       { path: '/my/attempts', name: 'my-attempts', component: { template: '<div />' } },
     ],
   })
@@ -109,6 +113,31 @@ afterEach(() => {
 })
 
 describe('quiz player', () => {
+  it('switches to training after a ranked result', async () => {
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === '/quizzes/9/ranked-play') return { data: { status: 'ready', total: 1, question: quiz.questions[0] } }
+      if (vi.mocked(api.get).mock.calls.filter(([path]) => path === '/quizzes/9/play').length === 1) {
+        return { data: { data: { ...quiz, ranked: true, questions: [] } } }
+      }
+      return { data: { data: { ...quiz, ranked: false } } }
+    })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question: quiz.questions[0] } })
+      .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: { score: 1, total: 1, duration_ms: 1000, details: [{ question_id: 11, chosen_option_id: 101, correct_option_id: 101, is_correct: true, duration_ms: 1000 }], questions: quiz.questions, is_saved: true } } })
+    await mount(false)
+    await vi.waitFor(() => expect(container.textContent).toContain('Первый вопрос'))
+    expect(container.textContent).not.toContain('Турнирная таблица')
+    await startAudio()
+    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('input[value="101"]')?.disabled).toBe(false))
+    container.querySelector<HTMLInputElement>('input[value="101"]')!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Посмотреть результат'))
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Пройти ещё раз'))
+    button('Пройти ещё раз').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Воспроизвести трек'))
+    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(true)
+  })
+
   it('only enables answers after playback starts, and locks them again for each new question', async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { correct_option_id: 101 } })
     await mount()

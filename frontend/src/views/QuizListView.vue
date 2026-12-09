@@ -205,6 +205,7 @@ async function copyShareLink(id: number): Promise<void> {
           <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="button button-primary">Пройти</RouterLink>
           <div class="quiz-card-links">
             <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="text-link">История</RouterLink>
+            <RouterLink :to="{ name: 'quiz-leaderboard', params: { id: quiz.id }, query: route.query }" class="text-link">Турнирная таблица</RouterLink>
             <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }" class="text-link">Редактировать</RouterLink>
             <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
             <button type="button" class="text-link" :disabled="publishing === quiz.id"

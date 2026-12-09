@@ -9,13 +9,17 @@ class QuizPlayResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
+        $ranked = $this->user_id !== $request->user()?->id
+            && ! $this->attempts()->where('user_id', $request->user()?->id)->exists();
+
         return [
             'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
             'is_published' => $this->is_published,
             'is_owner' => $this->user_id === $request->user()?->id,
-            'questions' => $this->whenLoaded('questions', fn () => $this->questions->map(fn ($question) => [
+            'ranked' => $ranked,
+            'questions' => $ranked ? [] : $this->whenLoaded('questions', fn () => $this->questions->map(fn ($question) => [
                 'id' => $question->id,
                 'text' => $question->text,
                 'audio_path' => $question->audio_path,

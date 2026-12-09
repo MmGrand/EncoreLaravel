@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\MyQuizAttemptController;
 use App\Http\Controllers\Api\QuizCatalogController;
 use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\QuizPublicationController;
+use App\Http\Controllers\Api\RankedQuizPlayController;
 use App\Http\Controllers\Api\StatisticsController;
 use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
@@ -23,6 +24,10 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::apiResource('quizzes', QuizController::class)->except(['update', 'show', 'destroy']);
     Route::put('/quizzes/{id}/publication', [QuizPublicationController::class, 'update']);
     Route::get('/quizzes/{id}/play', [QuizController::class, 'play']);
+    Route::get('/quizzes/{id}/ranked-play', [RankedQuizPlayController::class, 'show']);
+    Route::post('/quizzes/{id}/ranked-play/questions', [RankedQuizPlayController::class, 'start']);
+    Route::post('/quizzes/{id}/ranked-play/questions/{questionId}/answer', [RankedQuizPlayController::class, 'answer']);
+    Route::get('/quizzes/{id}/leaderboard', [RankedQuizPlayController::class, 'leaderboard']);
     Route::get('/quizzes/{id}/attempts', [QuizController::class, 'attempts']);
     Route::post('/quizzes/{id}/attempts', [QuizController::class, 'attempt']);
     Route::post('/quizzes/{id}/questions/{questionId}/answer', [QuizController::class, 'answer']);

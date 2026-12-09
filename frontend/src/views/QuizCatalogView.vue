@@ -122,6 +122,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="quiz-card-actions">
           <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id } }" class="button button-primary">Пройти</RouterLink>
+          <RouterLink :to="{ name: 'quiz-leaderboard', params: { id: quiz.id } }" class="text-link">Турнирная таблица</RouterLink>
         </div>
       </li>
     </ul>

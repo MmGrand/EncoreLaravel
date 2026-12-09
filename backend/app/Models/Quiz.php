@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property string $title Название квиза.
  * @property string|null $description Описание квиза.
  * @property bool $is_published Признак публикации квиза.
+ * @property Carbon|null $questions_locked_at Время блокировки вопросов для рейтинга.
  * @property Carbon $created_at Время создания квиза.
  * @property Carbon $updated_at Время последнего изменения квиза.
  * @property-read User $user Владелец квиза.
@@ -45,6 +46,7 @@ class Quiz extends Model
     {
         return [
             'is_published' => 'boolean',
+            'questions_locked_at' => 'datetime',
         ];
     }
 }

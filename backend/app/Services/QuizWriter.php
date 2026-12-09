@@ -34,10 +34,17 @@ class QuizWriter
      */
     public function update(User $user, Quiz $quiz, array $data): Quiz
     {
-        $reservations = $this->reserveAudio($data['questions']);
+        $reservations = $quiz->questions_locked_at === null ? $this->reserveAudio($data['questions']) : [];
 
         return DB::transaction(function () use ($user, $quiz, $data, $reservations) {
             $quiz = $user->quizzes()->lockForUpdate()->findOrFail($quiz->getKey());
+            if ($quiz->questions_locked_at !== null) {
+                $this->ensureQuestionsUnchanged($quiz, $data['questions']);
+                DB::table('audio_deletions')->whereIn('object_key', $reservations)->delete();
+                $quiz->update(['title' => $data['title'], 'description' => $data['description'] ?? null]);
+
+                return $quiz;
+            }
             $quiz->update([
                 'title' => $data['title'],
                 'description' => $data['description'] ?? null,
@@ -46,6 +53,31 @@ class QuizWriter
 
             return $quiz;
         });
+    }
+
+    private function ensureQuestionsUnchanged(Quiz $quiz, array $questions): void
+    {
+        $existing = $quiz->load('questions.options')->questions;
+        if ($existing->count() !== count($questions)) {
+            throw ValidationException::withMessages(['questions' => 'Вопросы нельзя изменить после начала рейтингового прохождения.']);
+        }
+
+        foreach ($existing as $index => $question) {
+            $input = $questions[$index];
+            $options = $input['options'];
+            $unchanged = isset($input['id']) && (int) $input['id'] === $question->id
+                && $input['text'] === $question->text && $input['audio_path'] === $question->audio_path
+                && count($options) === $question->options->count();
+            foreach ($question->options as $optionIndex => $option) {
+                $candidate = $options[$optionIndex] ?? null;
+                $unchanged = $unchanged && $candidate !== null && isset($candidate['id'])
+                    && (int) $candidate['id'] === $option->id && $candidate['text'] === $option->text
+                    && (bool) $candidate['is_correct'] === $option->is_correct;
+            }
+            if (! $unchanged) {
+                throw ValidationException::withMessages(['questions' => 'Вопросы нельзя изменить после начала рейтингового прохождения.']);
+            }
+        }
     }
 
     public function delete(User $user, Quiz $quiz): void

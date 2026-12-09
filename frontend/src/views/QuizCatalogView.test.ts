@@ -27,6 +27,7 @@ describe('published quiz catalog', () => {
         { path: '/catalog', name: 'quiz-catalog', component: QuizCatalogView },
         { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
         { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div>Прохождение</div>' } },
+        { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div>Рейтинг</div>' } },
       ],
     })
     await router.push('/catalog')
@@ -38,6 +39,8 @@ describe('published quiz catalog', () => {
 
     await vi.waitFor(() => expect(container.textContent).toContain('Музыка'))
     expect(container.textContent).toContain('Автор')
+    const leaderboard = Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')!
+    expect(leaderboard.getAttribute('href')).toBe('/quizzes/12/leaderboard')
     const playLink = container.querySelector<HTMLAnchorElement>('a.button-primary')!
     expect(playLink.parentElement?.classList.contains('quiz-card-actions')).toBe(true)
     playLink.click()

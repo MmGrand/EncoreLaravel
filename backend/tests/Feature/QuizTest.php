@@ -219,6 +219,8 @@ class QuizTest extends TestCase
             ->assertOk()->assertJsonPath('playback_url', 'https://storage.example/signed');
         $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])->assertNotFound();
         $this->actingAs($owner)->putJson('/api/quizzes/'.$created['id'].'/publication', ['published' => true])->assertOk();
+        $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])->assertNotFound();
+        $this->postJson('/api/quizzes/'.$created['id'].'/ranked-play/questions')->assertOk();
         $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])
             ->assertOk()->assertJsonPath('playback_url', 'https://storage.example/signed');
         $this->actingAs($owner)->postJson('/api/audio/playback-url', ['object_key' => 'audio/preview.wav'])->assertNotFound();
@@ -251,14 +253,19 @@ class QuizTest extends TestCase
             ->assertJsonPath('data.0.id', $published->id)
             ->assertJsonPath('data.0.creator_name', $owner->name);
         $this->actingAs($player)->getJson('/api/quizzes/'.$published->id.'/play')
-            ->assertOk()->assertJsonPath('data.questions.0.text', 'Вопрос')
+            ->assertOk()->assertJsonCount(0, 'data.questions')->assertJsonPath('data.ranked', true)
             ->assertJsonPath('data.is_owner', false)
             ->assertJsonMissingPath('data.questions.0.options.0.is_correct');
         $this->actingAs($owner)->getJson('/api/quizzes/'.$published->id.'/play')
             ->assertOk()->assertJsonPath('data.is_owner', true);
         $this->actingAs($player)->postJson('/api/quizzes/'.$published->id.'/questions/'.$question->id.'/answer', [
             'option_id' => $options[1]->id,
-        ])->assertOk()->assertExactJson(['correct_option_id' => $options[0]->id]);
+        ])->assertForbidden();
+        $this->postJson('/api/quizzes/'.$published->id.'/ranked-play/questions')->assertOk()
+            ->assertJsonPath('question.text', 'Вопрос');
+        $this->postJson('/api/quizzes/'.$published->id.'/ranked-play/questions/'.$question->id.'/answer', [
+            'option_id' => $options[1]->id,
+        ])->assertOk()->assertJsonPath('result.score', 0);
         $this->getJson('/api/quizzes/'.$private->id.'/play')->assertNotFound();
         $this->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => false])->assertNotFound();
 
@@ -447,10 +454,12 @@ class QuizTest extends TestCase
         ];
         $url = '/api/quizzes/'.$quiz->id.'/attempts';
 
-        $this->actingAs($firstPlayer)->postJson($url, $request)->assertOk()
-            ->assertJsonPath('score', 1)->assertJsonPath('is_saved', true);
+        $this->actingAs($firstPlayer)->postJson($url, $request)->assertForbidden();
+        $this->postJson('/api/quizzes/'.$quiz->id.'/ranked-play/questions')->assertOk();
+        $this->postJson('/api/quizzes/'.$quiz->id.'/ranked-play/questions/'.$question->id.'/answer', ['option_id' => $options[0]->id])
+            ->assertOk()->assertJsonPath('result.score', 1)->assertJsonPath('result.is_saved', true);
         $this->postJson($url, $request)->assertOk()
-            ->assertJsonPath('score', 1)->assertJsonPath('is_saved', true);
+            ->assertJsonPath('score', 1)->assertJsonPath('is_saved', false);
 
         $secondAttempt = $request;
         $secondAttempt['idempotency_key'] = '88421e5d-ec66-42fb-8d28-b0c6d99f034c';
@@ -458,8 +467,9 @@ class QuizTest extends TestCase
         $this->postJson($url, $secondAttempt)->assertOk()
             ->assertJsonPath('score', 0)->assertJsonPath('is_saved', false);
 
-        $this->actingAs($secondPlayer)->postJson($url, $request)->assertOk()
-            ->assertJsonPath('score', 1)->assertJsonPath('is_saved', true);
+        $this->actingAs($secondPlayer)->postJson('/api/quizzes/'.$quiz->id.'/ranked-play/questions')->assertOk();
+        $this->postJson('/api/quizzes/'.$quiz->id.'/ranked-play/questions/'.$question->id.'/answer', ['option_id' => $options[0]->id])
+            ->assertOk()->assertJsonPath('result.score', 1)->assertJsonPath('result.is_saved', true);
         $this->assertDatabaseCount('quiz_attempts', 2);
         $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $firstPlayer->id]);
         $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $secondPlayer->id]);
