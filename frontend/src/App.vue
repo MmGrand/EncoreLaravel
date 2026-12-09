@@ -90,12 +90,12 @@ onBeforeUnmount(() => {
   <div class="shell">
     <header class="shell-header">
       <div class="shell-header-inner">
-        <RouterLink :to="{ name: auth.user ? 'home' : 'login' }" class="brand">
+        <RouterLink :to="{ name: 'home' }" class="brand">
           <span class="brand-mark" aria-hidden="true">E</span>
           <span class="brand-name">encore<span class="text-link">.</span></span>
         </RouterLink>
         <nav v-if="auth.user" class="nav" aria-label="Основная навигация">
-          <RouterLink :to="{ name: 'home' }" class="nav-link">Кабинет</RouterLink>
+          <RouterLink :to="{ name: 'dashboard' }" class="nav-link">Кабинет</RouterLink>
           <RouterLink :to="{ name: 'quizzes' }" class="nav-link">Мои квизы</RouterLink>
           <RouterLink :to="{ name: 'quiz-catalog' }" class="nav-link">Каталог</RouterLink>
           <RouterLink :to="{ name: 'my-attempts' }" class="nav-link">История</RouterLink>

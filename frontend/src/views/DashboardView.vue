@@ -50,7 +50,6 @@ async function signOut(): Promise<void> {
       <div>
         <Breadcrumbs :items="[{ label: 'Кабинет' }]" />
         <h1 class="page-title">Привет, {{ auth.user?.name }}</h1>
-        <p class="page-description">Здесь начинается ваш следующий музыкальный квиз.</p>
       </div>
       <button type="button" class="button button-secondary" @click="signOut">
         Выйти

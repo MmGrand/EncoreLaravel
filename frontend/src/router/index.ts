@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '../views/AuthView.vue'
 import DashboardView from '../views/DashboardView.vue'
+import HomeView from '../views/HomeView.vue'
 import QuizListView from '../views/QuizListView.vue'
 import QuizPlayView from '../views/QuizPlayView.vue'
 import QuizCatalogView from '../views/QuizCatalogView.vue'
@@ -61,6 +62,11 @@ export const router = createRouter({
     {
       path: '/',
       name: 'home',
+      component: HomeView,
+    },
+    {
+      path: '/dashboard',
+      name: 'dashboard',
       component: DashboardView,
       meta: { requiresAuth: true },
     },
@@ -89,7 +95,11 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
 
   if (!auth.initialized) {
-    await auth.loadCurrentUser()
+    try {
+      await auth.loadCurrentUser()
+    } catch (error) {
+      if (to.name !== 'home') throw error
+    }
   }
 
   if (to.meta.requiresAuth && !auth.user) {

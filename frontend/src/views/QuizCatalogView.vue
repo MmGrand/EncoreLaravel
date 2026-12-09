@@ -87,7 +87,7 @@ onBeforeUnmount(() => {
   <section class="page-stack">
     <div class="page-heading">
       <div>
-        <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'Каталог' }]" />
+        <Breadcrumbs :items="[{ label: 'Каталог' }]" />
         <h1 class="page-title">Каталог квизов</h1>
         <p class="page-description">Выбирайте опубликованный квиз и проверьте, узнаете ли вы музыку.</p>
       </div>

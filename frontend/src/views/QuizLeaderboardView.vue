@@ -48,7 +48,7 @@ function changePage(value: number): void {
   <section class="page-stack">
     <div class="page-heading">
       <div>
-        <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'Турнирная таблица' }]" />
+        <Breadcrumbs :items="[{ label: 'Турнирная таблица' }]" />
         <h1 class="page-title">{{ leaderboard?.meta.quiz_title ?? 'Турнирная таблица' }}</h1>
         <p class="page-description">Сначала сравниваются правильные ответы, затем время. При равенстве результатов место общее.</p>
       </div>

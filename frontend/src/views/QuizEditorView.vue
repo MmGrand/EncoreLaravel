@@ -308,7 +308,6 @@ onBeforeUnmount(() => {
   <section class="page-stack">
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <Breadcrumbs :items="[
-      { label: 'Кабинет', to: '/' },
       { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
       { label: activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' },
     ]" />
