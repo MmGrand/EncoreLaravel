@@ -176,7 +176,7 @@ async function startPractice(): Promise<void> {
 
 <template>
   <section class="page-stack play-page">
-    <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'Прохождение квиза' }]" />
+    <Breadcrumbs :items="[{ label: 'Прохождение квиза' }]" />
     <div class="play-quiz-heading">
       <div>
         <h1 class="page-title">{{ quiz?.title ?? 'Квиз' }}</h1>

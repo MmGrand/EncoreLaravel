@@ -16,7 +16,15 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const email = `e2e-${suffix}@example.test`
   const playerEmail = `e2e-player-${suffix}@example.test`
 
-  await page.goto('/register')
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Угадайте музыку на слух' })).toBeVisible()
+  await page.getByRole('link', { name: 'Выбрать квиз' }).click()
+  await expect(page).toHaveURL(/\/login\?redirect=\/catalog$/)
+  await page.locator('.brand').click()
+  await page.getByRole('link', { name: 'Создать квиз' }).click()
+  await expect(page).toHaveURL(/\/login\?redirect=\/quizzes\/new$/)
+  await page.locator('.brand').click()
+  await page.getByRole('link', { name: 'Регистрация' }).click()
   await page.getByLabel('Имя').fill('E2E Tester')
   await page.getByLabel('Электронная почта').fill(email)
   await page.locator('input[name="password"]').fill('local-e2e-password-123')
@@ -24,7 +32,10 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
 
-  await page.goto('/quizzes/new')
+  await expect(page.getByRole('heading', { name: 'Угадайте музыку на слух' })).toBeVisible()
+  await expect(page.getByText('Для игры и создания квизов нужен аккаунт.')).toHaveCount(0)
+  await page.getByRole('link', { name: 'Создать квиз' }).click()
+  await expect(page).toHaveURL(/\/quizzes\/new$/)
   await page.getByRole('button', { name: 'Редактировать' }).click()
   await page.getByLabel('Текст вопроса').fill(questionText)
   await page.locator('input[type="file"]').setInputFiles({
@@ -138,8 +149,11 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
 
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Мои квизы' }).click()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
-  await page.goto('/')
+  await page.getByRole('link', { name: 'Кабинет' }).click()
+  await expect(page).toHaveURL(/\/dashboard$/)
   await expect(page.getByText('100%', { exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Главная' }).click()
+  await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
   await page.goto('/my-attempts')
   await page.getByRole('tab', { name: 'Прохождения моих квизов' }).click()
   await expect(page.getByRole('link', { name: quizTitle })).toHaveCount(2)

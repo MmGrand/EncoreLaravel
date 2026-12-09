@@ -13,14 +13,15 @@ async function mount(): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/', component: DashboardView },
+      { path: '/', name: 'home', component: { template: '<div />' } },
+      { path: '/dashboard', name: 'dashboard', component: DashboardView },
       { path: '/login', name: 'login', component: { template: '<div />' } },
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
       { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
       { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
     ],
   })
-  await router.push('/')
+  await router.push('/dashboard')
   await router.isReady()
   container = document.createElement('div')
   document.body.appendChild(container)

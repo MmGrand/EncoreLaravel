@@ -152,7 +152,7 @@ async function copyShareLink(id: number): Promise<void> {
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div class="page-heading">
       <div>
-        <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'Мои квизы' }]" />
+        <Breadcrumbs :items="[{ label: 'Мои квизы' }]" />
         <h1 class="page-title">Мои квизы</h1>
         <p class="page-description">Все ваши музыкальные идеи в одном месте.</p>
       </div>

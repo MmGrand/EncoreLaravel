@@ -60,7 +60,6 @@ function formatDate(value: string): string {
     <div class="page-heading">
       <div>
         <Breadcrumbs :items="[
-          { label: 'Кабинет', to: '/' },
           { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
           { label: 'История прохождений' },
         ]" />

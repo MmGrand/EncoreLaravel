@@ -89,7 +89,7 @@ function handleTabKeydown(event: KeyboardEvent, currentTab: HistoryTab): void {
   <section class="page-stack">
     <div class="page-heading">
       <div>
-        <Breadcrumbs :items="[{ label: 'Кабинет', to: '/' }, { label: 'История прохождений' }]" />
+        <Breadcrumbs :items="[{ label: 'История прохождений' }]" />
         <h1 class="page-title">История прохождений</h1>
         <p class="page-description">Ваши прохождения и прохождения игроков по вашим квизам.</p>
       </div>

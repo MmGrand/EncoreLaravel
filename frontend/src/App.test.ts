@@ -16,6 +16,7 @@ describe('app navigation', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/dashboard', name: 'dashboard', component: { template: '<div />' } },
         { path: '/login', name: 'login', component: { template: '<div />' } },
         { path: '/register', name: 'register', component: { template: '<div />' } },
         { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
@@ -33,6 +34,7 @@ describe('app navigation', () => {
     app.mount(container)
 
     expect(container.querySelector('nav')?.textContent).toContain('Регистрация')
+    expect(container.querySelector('.brand')?.getAttribute('href')).toBe('/')
     expect(container.querySelector<HTMLAnchorElement>('a[href*="/register"]')?.getAttribute('href'))
       .toBe('/register?redirect=/quizzes/9/play')
     expect(container.querySelector('.shell-header .volume-control')).not.toBeNull()
@@ -103,6 +105,8 @@ describe('app navigation', () => {
     await nextTick()
     expect(container.querySelector('nav')?.textContent).toContain('Мои квизы')
     expect(container.querySelector('nav')?.textContent).not.toContain('Регистрация')
+    expect(container.querySelector('.brand')?.getAttribute('href')).toBe('/')
+    expect(container.querySelector('nav a[href="/dashboard"]')?.textContent).toBe('Кабинет')
 
     app.unmount()
     container.remove()

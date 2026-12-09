@@ -10,21 +10,26 @@ describe('breadcrumbs', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', component: { template: '<div />' } },
-        { path: '/catalog', component: { template: '<div />' } },
+        { path: '/quizzes', component: { template: '<div />' } },
+        { path: '/quizzes/new', component: { template: '<div />' } },
       ],
     })
-    await router.push('/catalog')
+    await router.push('/quizzes/new')
     await router.isReady()
     const container = document.createElement('div')
     document.body.appendChild(container)
     const app = createApp(Breadcrumbs, {
-      items: [{ label: 'Кабинет', to: '/' }, { label: 'Каталог' }],
+      items: [
+        { label: 'Мои квизы', to: { path: '/quizzes', query: { search: 'encore' } } },
+        { label: 'Новый квиз' },
+      ],
     }).use(router)
     app.mount(container)
 
     expect(container.querySelector('nav[aria-label="Хлебные крошки"]')).not.toBeNull()
-    expect(container.querySelector<HTMLAnchorElement>('a')?.getAttribute('href')).toBe('/')
-    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Каталог')
+    expect(Array.from(container.querySelectorAll('a'), (link) => [link.textContent, link.getAttribute('href')]))
+      .toEqual([['Главная', '/'], ['Мои квизы', '/quizzes?search=encore']])
+    expect(container.querySelector('[aria-current="page"]')?.textContent).toBe('Новый квиз')
 
     app.unmount()
     container.remove()
