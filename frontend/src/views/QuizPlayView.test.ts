@@ -81,10 +81,11 @@ async function mount(waitForLoaded = true): Promise<void> {
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
+      { path: '/catalog', name: 'quiz-catalog', component: { template: '<div />' } },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
       { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
       { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
-      { path: '/my/attempts', name: 'my-attempts', component: { template: '<div />' } },
+      { path: '/my-attempts', name: 'my-attempts', component: { template: '<div />' } },
     ],
   })
   await router.push('/quizzes/9/play')
@@ -211,7 +212,7 @@ describe('quiz player', () => {
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
     expect(container.textContent).toContain('Правильный ответ: Верно')
     expect(container.textContent).toContain('В историю сохранён ваш первый результат по этому квизу.')
-    expect(container.querySelector('a[href="/my/attempts"]')?.textContent).toContain('Мои прохождения')
+    expect(container.querySelector('a[href="/my-attempts"]')?.textContent).toContain('Мои прохождения')
     expect(container.querySelector('a[href^="/quizzes/9/attempts"]')).toBeNull()
   })
 

@@ -44,8 +44,8 @@ async function mount(): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
-      { path: '/my/attempts', name: 'my-attempts', component: { template: '<div />' } },
+      { path: '/catalog', name: 'quiz-catalog', component: { template: '<div />' } },
+      { path: '/my-attempts', name: 'my-attempts', component: { template: '<div />' } },
       { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
     ],
   })
@@ -93,6 +93,7 @@ describe('ranked quiz play', () => {
     expect(api.post).toHaveBeenCalledWith('/quizzes/9/ranked-play/questions/11/answer', { option_id: 101 })
     expect(container.textContent).toContain('Результат сохранён')
     expect(container.textContent).toContain('Ваш ответ: Да')
+    expect(container.querySelector('a[href="/catalog"]')?.textContent).toBe('К списку квизов')
   })
 
   it('reports an answer error and lets the player refresh the saved state', async () => {

@@ -82,7 +82,8 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await playerPage.getByRole('button', { name: 'Воспроизвести аудио' }).click()
     expect((await playerPlaybackPromise).ok()).toBe(true)
     await expect(playerPage.getByRole('timer')).toBeVisible()
-    await playerPage.getByRole('radio', { name: /Тестовый тон/ }).check()
+    await expect(playerPage.getByRole('radio', { name: /Тестовый тон/ })).toBeEnabled()
+    await playerPage.getByText('Тестовый тон', { exact: true }).click()
     await playerPage.getByRole('button', { name: 'Посмотреть результат' }).click()
     await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
     await playerPage.goto('/catalog')
@@ -98,6 +99,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await playerContext.close()
   }
 
+  const quizListUrl = new URL(page.url())
   await quizCard.getByRole('link', { name: 'Пройти' }).click()
   await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
 
@@ -129,6 +131,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const attemptResult = await attemptResponse.json() as { score: number; total: number }
   expect(attemptResult).toMatchObject({ score: 1, total: 1 })
 
+  await expect(page.getByRole('link', { name: 'К списку квизов' })).toHaveAttribute('href', `${quizListUrl.pathname}${quizListUrl.search}`)
   await page.getByRole('link', { name: 'История прохождений' }).click()
   await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts\\?`))
   await expect(page.getByText('Правильных ответов: 1 из 1')).toHaveCount(2)
