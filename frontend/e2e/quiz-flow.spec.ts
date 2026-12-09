@@ -72,6 +72,17 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await quizCard.getByRole('button', { name: 'Опубликовать' }).click()
   await expect(quizCard.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible()
 
+  const quizListUrl = new URL(page.url())
+  await page.getByRole('link', { name: 'Профиль', exact: true }).click()
+  await expect(page).toHaveURL(/\/profile\/\d+$/)
+  const authorProfileUrl = page.url()
+  await page.getByRole('button', { name: 'Редактировать' }).click()
+  await page.getByRole('checkbox', { name: 'Показывать профиль участникам Encore' }).check()
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText('Профиль сохранён.')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(quizListUrl.href)
+
   const playerContext = await browser.newContext()
   try {
     const playerPage = await playerContext.newPage()
@@ -106,12 +117,15 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
     await playerPage.goto('/catalog')
     await playerPage.getByLabel('Поиск по названию').fill(suffix)
-    await expect(playerPage.locator('li.quiz-card').filter({ hasText: quizTitle })).toBeVisible()
+    const catalogQuiz = playerPage.locator('li.quiz-card').filter({ hasText: quizTitle })
+    await catalogQuiz.getByRole('link', { name: 'E2E Tester' }).click()
+    await expect(playerPage).toHaveURL(authorProfileUrl)
+    await expect(playerPage.getByRole('heading', { name: 'E2E Tester' })).toBeVisible()
+    await expect(playerPage.getByRole('button', { name: 'Редактировать' })).toHaveCount(0)
   } finally {
     await playerContext.close()
   }
 
-  const quizListUrl = new URL(page.url())
   await quizCard.getByRole('link', { name: 'Пройти' }).click()
   await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
 
@@ -152,7 +166,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Мои квизы' }).click()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
   await page.getByRole('link', { name: 'Профиль', exact: true }).click()
-  await expect(page).toHaveURL(/\/profile$/)
+  await expect(page).toHaveURL(authorProfileUrl)
   const statistics = page.getByRole('region', { name: 'Статистика', exact: true })
   await expect(statistics.getByRole('tab', { name: 'Обзор' })).toHaveAttribute('aria-selected', 'true')
   await statistics.getByRole('tab', { name: 'Мои квизы' }).click()

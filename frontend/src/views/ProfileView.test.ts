@@ -40,8 +40,7 @@ async function mount(path: string) {
       { path: '/login', name: 'login', component: emptyView },
       { path: '/catalog', name: 'quiz-catalog', component: emptyView },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: emptyView },
-      { path: '/profile', name: 'my-profile', component: ProfileView },
-      { path: '/players/:id', name: 'player-profile', component: ProfileView },
+      { path: '/profile/:id', name: 'profile', component: ProfileView },
     ],
   })
   await router.push(path)
@@ -76,8 +75,9 @@ describe('player profile', () => {
       .mockRejectedValueOnce({ isAxiosError: true, response: { status: 422, data: { errors: { bio: ['Проверьте описание.'] } } } })
       .mockResolvedValueOnce({ data: { data: updated } })
 
-    await mount('/profile')
+    await mount('/profile/8')
     await vi.waitFor(() => expect(container.textContent).toContain('Закрытый профиль'))
+    expect(api.get).toHaveBeenLastCalledWith('/profile')
     button('Редактировать').click()
     await vi.waitFor(() => expect(document.activeElement?.getAttribute('name')).toBe('bio'))
     const bio = container.querySelector<HTMLTextAreaElement>('textarea')!
@@ -110,18 +110,20 @@ describe('player profile', () => {
     expect(container.querySelector('form')).toBeNull()
   })
 
-  it('renders an open profile as text and clears it when navigating to a closed profile', async () => {
+  it('shows public and private profiles on the same route according to ownership', async () => {
     const bio = '<img src="invalid" onerror="alert(1)">'
     vi.mocked(api.get).mockResolvedValueOnce({
       data: { data: {
-        ...profile, bio, is_profile_public: true,
+        ...profile, id: 12, name: 'Гость профиля', bio, is_profile_public: true,
         statistics: { published_quiz_count: 1, ranked_game_count: 2, correct_percentage: 75 },
         quizzes: [{ id: 17, title: 'Винил' }],
       } },
     }).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+      .mockResolvedValueOnce({ data: { data: profile } })
 
-    const { router, loadStatistics } = await mount('/players/8')
-    await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Ночной Диджей'))
+    const { router, loadStatistics } = await mount('/profile/12')
+    await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Гость профиля'))
+    expect(api.get).toHaveBeenLastCalledWith('/profiles/12')
     expect(container.textContent).toContain(bio)
     expect(container.querySelector('img')).toBeNull()
     expect(button('Редактировать')).toBeUndefined()
@@ -131,16 +133,21 @@ describe('player profile', () => {
     expect(container.textContent).toContain('75%')
     expect(container.querySelector('a[href="/quizzes/17/play"]')?.textContent).toBe('Винил')
 
-    await router.push('/players/9')
+    await router.push('/profile/9')
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('Профиль недоступен.'))
-    expect(container.textContent).not.toContain('Ночной Диджей')
+    expect(container.textContent).not.toContain('Гость профиля')
     expect(container.querySelector('a[href="/catalog"]')).not.toBeNull()
     expect(api.get).toHaveBeenLastCalledWith('/profiles/9')
+
+    await router.push('/profile/8')
+    await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Ночной Диджей'))
+    expect(button('Редактировать')).toBeDefined()
+    expect(api.get).toHaveBeenLastCalledWith('/profile')
   })
 
   it('switches the owner statistics with the keyboard and loads the author summary once', async () => {
     vi.mocked(api.get).mockResolvedValueOnce({ data: { data: profile } })
-    const { loadStatistics } = await mount('/profile')
+    const { loadStatistics } = await mount('/profile/8')
     await vi.waitFor(() => expect(button('Обзор')?.getAttribute('aria-selected')).toBe('true'))
     const overview = button('Обзор')
     const author = button('Мои квизы')
@@ -170,11 +177,11 @@ describe('player profile', () => {
   it('allows retrying logout from the owner profile', async () => {
     vi.mocked(api.get).mockResolvedValue({ data: { data: profile } })
     vi.mocked(api.post).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
-    const { router, auth } = await mount('/profile')
+    const { router, auth } = await mount('/profile/8')
 
     button('Выйти').click()
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('Не удалось выйти'))
-    expect(router.currentRoute.value.path).toBe('/profile')
+    expect(router.currentRoute.value.path).toBe('/profile/8')
     expect(auth.user?.id).toBe(8)
 
     button('Выйти').click()

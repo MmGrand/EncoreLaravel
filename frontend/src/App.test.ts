@@ -15,7 +15,7 @@ describe('app navigation', () => {
       history: createMemoryHistory(),
       routes: [
         { path: '/', name: 'home', component: { template: '<div />' } },
-        { path: '/profile', name: 'my-profile', component: { template: '<div />' } },
+        { path: '/profile/:id', name: 'profile', component: { template: '<div />' } },
         { path: '/login', name: 'login', component: { template: '<div />' } },
         { path: '/register', name: 'register', component: { template: '<div />' } },
         { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
@@ -45,7 +45,7 @@ describe('app navigation', () => {
     expect(container.querySelector('.brand')?.getAttribute('href')).toBe('/')
     expect([...container.querySelectorAll('nav a')].map(link => link.textContent))
       .toEqual(['Мои квизы', 'Каталог', 'История', 'Профиль'])
-    expect(container.querySelector('nav a:last-child')?.getAttribute('href')).toBe('/profile')
+    expect(container.querySelector('nav a:last-child')?.getAttribute('href')).toBe('/profile/1')
     expect(container.querySelector('.shell-header .volume-control')).toBeNull()
 
     app.unmount()

@@ -41,8 +41,9 @@ interface ProfileResponse {
 const route = useRoute()
 const router = useRouter()
 const auth = useAuthStore()
-const isOwn = computed(() => route.name === 'my-profile')
+const isOwn = computed(() => auth.user !== null && route.params.id === String(auth.user.id))
 const endpoint = computed(() => {
+  if (!auth.user) return null
   if (isOwn.value) return '/profile'
   const id = route.params.id
   return typeof id === 'string' && /^[1-9][0-9]*$/.test(id) ? `/profiles/${id}` : null

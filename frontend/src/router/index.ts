@@ -64,14 +64,8 @@ export const router = createRouter({
       component: HomeView,
     },
     {
-      path: '/profile',
-      name: 'my-profile',
-      component: () => import('../views/ProfileView.vue'),
-      meta: { requiresAuth: true },
-    },
-    {
-      path: '/players/:id',
-      name: 'player-profile',
+      path: '/profile/:id',
+      name: 'profile',
       component: () => import('../views/ProfileView.vue'),
       meta: { requiresAuth: true },
     },

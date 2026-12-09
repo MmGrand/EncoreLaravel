@@ -36,7 +36,7 @@ describe('published quiz catalog', () => {
         { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
         { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div>Прохождение</div>' } },
         { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div>Рейтинг</div>' } },
-        { path: '/players/:id', name: 'player-profile', component: { template: '<div>Профиль</div>' } },
+        { path: '/profile/:id', name: 'profile', component: { template: '<div>Профиль</div>' } },
       ],
     })
     await router.push('/catalog')
@@ -49,8 +49,8 @@ describe('published quiz catalog', () => {
     await vi.waitFor(() => expect(container.textContent).toContain('Музыка'))
     expect(container.textContent).toContain('Автор')
     expect(container.textContent).toContain('Закрытый автор')
-    expect(container.querySelectorAll('a[href^="/players/"]')).toHaveLength(1)
-    const author = container.querySelector<HTMLAnchorElement>('a[href="/players/7"]')!
+    expect(container.querySelectorAll('a[href^="/profile/"]')).toHaveLength(1)
+    const author = container.querySelector<HTMLAnchorElement>('a[href="/profile/7"]')!
     expect(author.textContent).toBe('Автор')
     const leaderboard = Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')!
     expect(leaderboard.getAttribute('href')).toBe('/quizzes/12/leaderboard')
@@ -60,9 +60,9 @@ describe('published quiz catalog', () => {
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('quiz-play'))
     expect(router.currentRoute.value.params.id).toBe('12')
     await router.push('/catalog')
-    await vi.waitFor(() => expect(container.querySelector('a[href="/players/7"]')).not.toBeNull())
-    container.querySelector<HTMLAnchorElement>('a[href="/players/7"]')!.click()
-    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/players/7'))
+    await vi.waitFor(() => expect(container.querySelector('a[href="/profile/7"]')).not.toBeNull())
+    container.querySelector<HTMLAnchorElement>('a[href="/profile/7"]')!.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/profile/7'))
 
     app.unmount()
     container.remove()

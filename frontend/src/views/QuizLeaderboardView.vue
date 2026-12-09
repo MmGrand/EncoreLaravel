@@ -63,7 +63,7 @@ function changePage(value: number): void {
       <ol v-else class="page-stack">
         <li v-for="entry in leaderboard.data" :key="entry.id" class="panel">
           <p class="eyebrow">Место {{ entry.place }} ·
-            <RouterLink v-if="entry.profile_id" :to="{ name: 'player-profile', params: { id: entry.profile_id } }"
+            <RouterLink v-if="entry.profile_id" :to="{ name: 'profile', params: { id: entry.profile_id } }"
               class="text-link underline">{{ entry.user_name }}</RouterLink>
             <template v-else>{{ entry.user_name }}</template>
           </p>

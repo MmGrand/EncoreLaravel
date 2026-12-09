@@ -117,7 +117,7 @@ onBeforeUnmount(() => {
       <li v-for="quiz in result.data" :key="quiz.id" class="panel quiz-card">
         <div>
           <p class="eyebrow">Квиз · автор
-            <RouterLink v-if="quiz.creator_profile_id" :to="{ name: 'player-profile', params: { id: quiz.creator_profile_id } }"
+            <RouterLink v-if="quiz.creator_profile_id" :to="{ name: 'profile', params: { id: quiz.creator_profile_id } }"
               class="text-link underline">{{ quiz.creator_name }}</RouterLink>
             <template v-else>{{ quiz.creator_name ?? 'Encore' }}</template>
           </p>

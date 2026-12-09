@@ -18,7 +18,7 @@ const route = useRoute()
           <RouterLink :to="{ name: 'quizzes' }" class="nav-link">Мои квизы</RouterLink>
           <RouterLink :to="{ name: 'quiz-catalog' }" class="nav-link">Каталог</RouterLink>
           <RouterLink :to="{ name: 'my-attempts' }" class="nav-link">История</RouterLink>
-          <RouterLink :to="{ name: 'my-profile' }" class="nav-link">Профиль</RouterLink>
+          <RouterLink :to="{ name: 'profile', params: { id: auth.user.id } }" class="nav-link">Профиль</RouterLink>
         </nav>
         <nav v-else class="nav" aria-label="Авторизация">
           <RouterLink :to="{ name: 'login', query: route.query }" class="nav-link">Войти</RouterLink>
