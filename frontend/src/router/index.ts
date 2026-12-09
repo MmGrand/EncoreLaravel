@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '../views/AuthView.vue'
-import DashboardView from '../views/DashboardView.vue'
 import HomeView from '../views/HomeView.vue'
 import QuizListView from '../views/QuizListView.vue'
 import QuizPlayView from '../views/QuizPlayView.vue'
@@ -66,9 +65,7 @@ export const router = createRouter({
     },
     {
       path: '/dashboard',
-      name: 'dashboard',
-      component: DashboardView,
-      meta: { requiresAuth: true },
+      redirect: { name: 'my-profile' },
     },
     {
       path: '/profile',

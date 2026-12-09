@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import QuizAuthorStatistics from '../components/QuizAuthorStatistics.vue'
 import { api } from '../lib/api'
+import { useAuthStore } from '../stores/auth'
 
 const genres = {
   pop: 'Поп', rock: 'Рок', 'hip-hop': 'Хип-хоп', electronic: 'Электроника', indie: 'Инди',
@@ -37,6 +39,8 @@ interface ProfileResponse {
 }
 
 const route = useRoute()
+const router = useRouter()
+const auth = useAuthStore()
 const isOwn = computed(() => route.name === 'my-profile')
 const endpoint = computed(() => {
   if (isOwn.value) return '/profile'
@@ -52,6 +56,8 @@ const loadError = ref('')
 const saveError = ref('')
 const fieldErrors = ref<Record<string, string[]>>({})
 const saved = ref(false)
+const signingOut = ref(false)
+const signOutError = ref('')
 const editButton = ref<HTMLButtonElement | null>(null)
 const bioInput = ref<HTMLTextAreaElement | null>(null)
 let generation = 0
@@ -141,11 +147,30 @@ async function save(): Promise<void> {
     if (generation === current) saving.value = false
   }
 }
+
+async function signOut(): Promise<void> {
+  if (signingOut.value) return
+  signingOut.value = true
+  signOutError.value = ''
+
+  try {
+    await auth.logout()
+    await router.replace({ name: 'login' })
+  } catch {
+    signOutError.value = 'Не удалось выйти. Проверьте подключение и повторите попытку.'
+  } finally {
+    signingOut.value = false
+  }
+}
 </script>
 
 <template>
   <section class="page-stack">
-    <Breadcrumbs :items="isOwn ? [{ label: 'Кабинет', to: { name: 'dashboard' } }, { label: 'Мой профиль' }] : [{ label: 'Профиль игрока' }]" />
+    <div class="profile-page-bar">
+      <Breadcrumbs :items="[{ label: isOwn ? 'Профиль' : 'Профиль игрока' }]" />
+      <button v-if="isOwn" type="button" class="text-link" :disabled="signingOut" @click="signOut">Выйти</button>
+    </div>
+    <p v-if="isOwn && signOutError" role="alert" class="notice notice-error">{{ signOutError }}</p>
 
     <p v-if="loading" role="status" class="panel muted">Загрузка профиля…</p>
     <div v-else-if="loadError" class="panel page-stack">
@@ -236,7 +261,7 @@ async function save(): Promise<void> {
       </form>
 
       <section class="panel page-stack" aria-labelledby="profile-stats-title">
-        <h2 id="profile-stats-title" class="section-title">Статистика</h2>
+        <h2 id="profile-stats-title" class="section-title">Статистика игрока</h2>
         <dl class="dashboard-stats">
           <div class="dashboard-stat"><dt class="muted">Опубликованные квизы</dt><dd>{{ profile.statistics.published_quiz_count }}</dd></div>
           <div class="dashboard-stat"><dt class="muted">Зачётные игры в опубликованных квизах</dt><dd>{{ profile.statistics.ranked_game_count }}</dd></div>
@@ -257,6 +282,7 @@ async function save(): Promise<void> {
         <p v-else class="muted">Пока нет опубликованных квизов.</p>
       </section>
     </template>
+    <QuizAuthorStatistics v-if="isOwn" />
   </section>
 </template>
 
@@ -265,6 +291,7 @@ async function save(): Promise<void> {
 [data-theme="mint"] { --cover-light: #89e0c3; --cover-dark: #16695a; }
 [data-theme="sunset"] { --cover-light: #ffc386; --cover-dark: #ae4b55; }
 [data-theme="blue"] { --cover-light: #87c4ff; --cover-dark: #28559a; }
+.profile-page-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
 .profile-card { padding: 0; overflow: hidden; }
 .profile-cover {
   display: grid;

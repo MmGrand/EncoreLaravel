@@ -44,6 +44,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     buffer: wavFixture(60),
   })
   await expect(page.getByRole('button', { name: 'Применить фрагмент' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Выключить звук' })).toBeVisible()
   await page.getByRole('button', { name: 'Применить фрагмент' }).click()
   await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')
   await page.getByRole('textbox', { name: 'Вариант 2' }).fill('Другой ответ')
@@ -120,6 +121,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const audioResponsePromise = page.waitForResponse((response) =>
     response.url().startsWith(`http://localhost:${minioPort}/`) && response.request().method() === 'GET',
   )
+  await expect(page.locator('.audio-player').getByRole('button', { name: 'Выключить звук' })).toBeVisible()
   await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
   const playbackUrlResponse = await playbackUrlResponsePromise
   expect(playbackUrlResponse.ok()).toBe(true)
@@ -149,9 +151,12 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
 
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Мои квизы' }).click()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
-  await page.getByRole('link', { name: 'Кабинет' }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByText('100%', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Профиль', exact: true }).click()
+  await expect(page).toHaveURL(/\/profile$/)
+  await expect(page.getByRole('region', { name: 'Статистика ваших квизов' }).getByText('100%', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выключить звук' })).toHaveCount(0)
+  await page.goto('/dashboard')
+  await expect(page).toHaveURL(/\/profile$/)
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Главная' }).click()
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
   await page.goto('/my-attempts')

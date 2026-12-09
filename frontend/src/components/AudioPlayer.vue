@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, watch } from 'vue'
+import VolumeControl from './VolumeControl.vue'
 import { api } from '../lib/api'
 import { useSoundStore } from '../stores/sound'
 
@@ -113,6 +114,7 @@ function formatTime(seconds: number): string {
       aria-label="Позиция воспроизведения" class="audio-progress" @input="seek" />
     <span class="muted text-sm">{{ formatTime(current) }} / {{ formatTime(duration) }}</span>
     <span v-if="loading" role="status" class="muted text-sm">Загрузка…</span>
+    <VolumeControl />
     <p v-if="error" role="alert" class="notice notice-error w-full">{{ error }}</p>
   </div>
 </template>

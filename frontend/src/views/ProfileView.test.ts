@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { createApp, nextTick, type App } from 'vue'
+import { createPinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
+import { useAuthStore } from '../stores/auth'
+import { useQuizStore } from '../stores/quiz'
 import ProfileView from './ProfileView.vue'
 
-vi.mock('../lib/api', () => ({ api: { get: vi.fn(), patch: vi.fn() } }))
+vi.mock('../lib/api', () => ({ api: { get: vi.fn(), patch: vi.fn(), post: vi.fn() } }))
 
 const profile = {
   id: 8,
@@ -24,11 +27,17 @@ let app: App
 let container: HTMLDivElement
 
 async function mount(path: string) {
+  const pinia = createPinia()
+  const auth = useAuthStore(pinia)
+  auth.user = { id: 8, name: profile.name, email: 'player@example.test' }
+  const loadStatistics = vi.spyOn(useQuizStore(pinia), 'loadStatistics').mockResolvedValue({
+    quiz_count: 7, attempt_count: 12, correct_percentage: 25, recent_attempts: [],
+  })
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: emptyView },
-      { path: '/dashboard', name: 'dashboard', component: emptyView },
+      { path: '/login', name: 'login', component: emptyView },
       { path: '/catalog', name: 'quiz-catalog', component: emptyView },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: emptyView },
       { path: '/profile', name: 'my-profile', component: ProfileView },
@@ -38,9 +47,9 @@ async function mount(path: string) {
   await router.push(path)
   container = document.createElement('div')
   document.body.append(container)
-  app = createApp({ template: '<RouterView />' }).use(router)
+  app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
   app.mount(container)
-  return router
+  return { router, auth, loadStatistics }
 }
 
 function button(text: string): HTMLButtonElement {
@@ -111,11 +120,13 @@ describe('player profile', () => {
       } },
     }).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
 
-    const router = await mount('/players/8')
+    const { router, loadStatistics } = await mount('/players/8')
     await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Ночной Диджей'))
     expect(container.textContent).toContain(bio)
     expect(container.querySelector('img')).toBeNull()
     expect(button('Редактировать')).toBeUndefined()
+    expect(button('Выйти')).toBeUndefined()
+    expect(loadStatistics).not.toHaveBeenCalled()
     expect(container.textContent).toContain('75%')
     expect(container.querySelector('a[href="/quizzes/17/play"]')?.textContent).toBe('Винил')
 
@@ -124,5 +135,24 @@ describe('player profile', () => {
     expect(container.textContent).not.toContain('Ночной Диджей')
     expect(container.querySelector('a[href="/catalog"]')).not.toBeNull()
     expect(api.get).toHaveBeenLastCalledWith('/profiles/9')
+  })
+
+  it('shows author statistics in the owner profile and allows retrying logout', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { data: profile } })
+    vi.mocked(api.post).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({})
+    const { router, auth } = await mount('/profile')
+    await vi.waitFor(() => {
+      expect(container.querySelector('[aria-labelledby="author-statistics-title"]')?.textContent).toContain('25%')
+    })
+
+    button('Выйти').click()
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('Не удалось выйти'))
+    expect(router.currentRoute.value.path).toBe('/profile')
+    expect(auth.user?.id).toBe(8)
+
+    button('Выйти').click()
+    await vi.waitFor(() => expect(router.currentRoute.value.path).toBe('/login'))
+    expect(api.post).toHaveBeenLastCalledWith('/logout')
+    expect(auth.user).toBeNull()
   })
 })

@@ -13,6 +13,7 @@ import {
   validateSourceFile,
 } from '../lib/audio'
 import { useSoundStore } from '../stores/sound'
+import VolumeControl from './VolumeControl.vue'
 
 const emit = defineEmits<{
   prepared: [audio: Blob]
@@ -335,12 +336,13 @@ onBeforeUnmount(() => {
       </div>
       <p v-if="rangeError" role="alert" class="notice notice-error">{{ rangeError }}</p>
       <div class="flex flex-wrap items-center gap-3">
-      <button type="button" class="button button-secondary icon-button" :aria-label="isPlaying ? 'Пауза' : 'Прослушать фрагмент'" @click="togglePlayback">
-        <span aria-hidden="true">{{ isPlaying ? '❚❚' : '▶' }}</span>
-      </button>
-      <button type="button" :disabled="isProcessing" class="button button-primary" @click="prepareFragment">
-        Применить фрагмент
-      </button>
+        <button type="button" class="button button-secondary icon-button" :aria-label="isPlaying ? 'Пауза' : 'Прослушать фрагмент'" @click="togglePlayback">
+          <span aria-hidden="true">{{ isPlaying ? '❚❚' : '▶' }}</span>
+        </button>
+        <button type="button" :disabled="isProcessing" class="button button-primary" @click="prepareFragment">
+          Применить фрагмент
+        </button>
+        <VolumeControl />
       </div>
     </div>
 
