@@ -3,6 +3,7 @@
 use App\Http\Controllers\Api\AudioController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\MyQuizAttemptController;
+use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\QuizCatalogController;
 use App\Http\Controllers\Api\QuizController;
 use App\Http\Controllers\Api\QuizPublicationController;
@@ -18,6 +19,9 @@ Route::middleware('throttle:auth')->group(function () {
 });
 
 Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/profile', [ProfileController::class, 'own']);
+    Route::patch('/profile', [ProfileController::class, 'update']);
+    Route::get('/profiles/{id}', [ProfileController::class, 'show'])->whereNumber('id');
     Route::get('/statistics', [StatisticsController::class, 'show']);
     Route::get('/catalog/quizzes', [QuizCatalogController::class, 'index']);
     Route::get('/my/attempts', [MyQuizAttemptController::class, 'index']);

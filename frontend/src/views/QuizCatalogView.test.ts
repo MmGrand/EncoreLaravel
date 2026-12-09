@@ -18,6 +18,14 @@ describe('published quiz catalog', () => {
         description: 'Угадайте треки',
         is_published: true,
         creator_name: 'Автор',
+        creator_profile_id: 7,
+      }, {
+        id: 13,
+        title: 'Другой квиз',
+        description: null,
+        is_published: true,
+        creator_name: 'Закрытый автор',
+        creator_profile_id: null,
       }],
       meta: { current_page: 1, last_page: 1, total: 1 },
     })
@@ -28,6 +36,7 @@ describe('published quiz catalog', () => {
         { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
         { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div>Прохождение</div>' } },
         { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div>Рейтинг</div>' } },
+        { path: '/players/:id', name: 'player-profile', component: { template: '<div>Профиль</div>' } },
       ],
     })
     await router.push('/catalog')
@@ -39,6 +48,10 @@ describe('published quiz catalog', () => {
 
     await vi.waitFor(() => expect(container.textContent).toContain('Музыка'))
     expect(container.textContent).toContain('Автор')
+    expect(container.textContent).toContain('Закрытый автор')
+    expect(container.querySelectorAll('a[href^="/players/"]')).toHaveLength(1)
+    const author = container.querySelector<HTMLAnchorElement>('a[href="/players/7"]')!
+    expect(author.textContent).toBe('Автор')
     const leaderboard = Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')!
     expect(leaderboard.getAttribute('href')).toBe('/quizzes/12/leaderboard')
     const playLink = container.querySelector<HTMLAnchorElement>('a.button-primary')!
@@ -46,6 +59,10 @@ describe('published quiz catalog', () => {
     playLink.click()
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('quiz-play'))
     expect(router.currentRoute.value.params.id).toBe('12')
+    await router.push('/catalog')
+    await vi.waitFor(() => expect(container.querySelector('a[href="/players/7"]')).not.toBeNull())
+    container.querySelector<HTMLAnchorElement>('a[href="/players/7"]')!.click()
+    await vi.waitFor(() => expect(router.currentRoute.value.fullPath).toBe('/players/7'))
 
     app.unmount()
     container.remove()

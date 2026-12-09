@@ -51,9 +51,10 @@ async function signOut(): Promise<void> {
         <Breadcrumbs :items="[{ label: 'Кабинет' }]" />
         <h1 class="page-title">Привет, {{ auth.user?.name }}</h1>
       </div>
-      <button type="button" class="button button-secondary" @click="signOut">
-        Выйти
-      </button>
+      <div class="editor-actions">
+        <RouterLink :to="{ name: 'my-profile' }" class="button button-primary">Мой профиль</RouterLink>
+        <button type="button" class="button button-secondary" @click="signOut">Выйти</button>
+      </div>
     </div>
 
     <p v-if="errorMessage" role="alert" class="notice notice-error">

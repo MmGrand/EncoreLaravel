@@ -22,7 +22,7 @@ class QuizListReader
      */
     public function paginatePublished(array $data): LengthAwarePaginator
     {
-        return $this->paginateQuery(Quiz::query()->with('user:id,name')->where('is_published', true), $data);
+        return $this->paginateQuery(Quiz::query()->with('user:id,name,is_profile_public')->where('is_published', true), $data);
     }
 
     /**

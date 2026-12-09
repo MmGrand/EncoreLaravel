@@ -1,0 +1,128 @@
+// @vitest-environment happy-dom
+import { createApp, nextTick, type App } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../lib/api'
+import ProfileView from './ProfileView.vue'
+
+vi.mock('../lib/api', () => ({ api: { get: vi.fn(), patch: vi.fn() } }))
+
+const profile = {
+  id: 8,
+  name: 'Ночной Диджей',
+  bio: null,
+  favorite_artist: null,
+  favorite_genres: [],
+  profile_theme: 'violet',
+  is_profile_public: false,
+  statistics: { published_quiz_count: 0, ranked_game_count: 0, correct_percentage: null },
+  quizzes: [],
+}
+const emptyView = { template: '<div />' }
+
+let app: App
+let container: HTMLDivElement
+
+async function mount(path: string) {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: emptyView },
+      { path: '/dashboard', name: 'dashboard', component: emptyView },
+      { path: '/catalog', name: 'quiz-catalog', component: emptyView },
+      { path: '/quizzes/:id/play', name: 'quiz-play', component: emptyView },
+      { path: '/profile', name: 'my-profile', component: ProfileView },
+      { path: '/players/:id', name: 'player-profile', component: ProfileView },
+    ],
+  })
+  await router.push(path)
+  container = document.createElement('div')
+  document.body.append(container)
+  app = createApp({ template: '<RouterView />' }).use(router)
+  app.mount(container)
+  return router
+}
+
+function button(text: string): HTMLButtonElement {
+  return [...container.querySelectorAll('button')].find(item => item.textContent?.trim() === text)!
+}
+
+beforeEach(() => vi.resetAllMocks())
+afterEach(() => {
+  app?.unmount()
+  container?.remove()
+})
+
+describe('player profile', () => {
+  it('retains the editor after a failed save and applies the saved card', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: profile } })
+    const updated = {
+      ...profile,
+      bio: 'Коллекционирую винил',
+      is_profile_public: true,
+      profile_theme: 'mint',
+      favorite_genres: ['rock', 'jazz', 'pop'],
+    }
+    vi.mocked(api.patch)
+      .mockRejectedValueOnce({ isAxiosError: true, response: { status: 422, data: { errors: { bio: ['Проверьте описание.'] } } } })
+      .mockResolvedValueOnce({ data: { data: updated } })
+
+    await mount('/profile')
+    await vi.waitFor(() => expect(container.textContent).toContain('Закрытый профиль'))
+    button('Редактировать').click()
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute('name')).toBe('bio'))
+    const bio = container.querySelector<HTMLTextAreaElement>('textarea')!
+    bio.value = 'Коллекционирую винил'
+    bio.dispatchEvent(new Event('input'))
+    container.querySelector<HTMLInputElement>('[name="is_profile_public"]')!.click()
+    container.querySelector<HTMLInputElement>('[value="mint"]')!.click()
+    for (const genre of ['rock', 'jazz', 'pop']) {
+      container.querySelector<HTMLInputElement>(`[value="${genre}"]`)!.click()
+      await nextTick()
+    }
+    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('[value="indie"]')?.disabled).toBe(true))
+
+    button('Сохранить').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Проверьте описание.'))
+    expect(bio.value).toBe('Коллекционирую винил')
+    expect(container.textContent).toContain('Закрытый профиль')
+
+    button('Сохранить').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Профиль сохранён.'))
+    expect(api.patch).toHaveBeenLastCalledWith('/profile', {
+      bio: 'Коллекционирую винил',
+      favorite_artist: null,
+      favorite_genres: ['rock', 'jazz', 'pop'],
+      profile_theme: 'mint',
+      is_profile_public: true,
+    })
+    expect(container.textContent).toContain('Виден участникам Encore')
+    expect(container.querySelector('.profile-cover')?.getAttribute('data-theme')).toBe('mint')
+    expect(container.querySelector('form')).toBeNull()
+  })
+
+  it('renders an open profile as text and clears it when navigating to a closed profile', async () => {
+    const bio = '<img src="invalid" onerror="alert(1)">'
+    vi.mocked(api.get).mockResolvedValueOnce({
+      data: { data: {
+        ...profile, bio, is_profile_public: true,
+        statistics: { published_quiz_count: 1, ranked_game_count: 2, correct_percentage: 75 },
+        quizzes: [{ id: 17, title: 'Винил' }],
+      } },
+    }).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+
+    const router = await mount('/players/8')
+    await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Ночной Диджей'))
+    expect(container.textContent).toContain(bio)
+    expect(container.querySelector('img')).toBeNull()
+    expect(button('Редактировать')).toBeUndefined()
+    expect(container.textContent).toContain('75%')
+    expect(container.querySelector('a[href="/quizzes/17/play"]')?.textContent).toBe('Винил')
+
+    await router.push('/players/9')
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('Профиль недоступен.'))
+    expect(container.textContent).not.toContain('Ночной Диджей')
+    expect(container.querySelector('a[href="/catalog"]')).not.toBeNull()
+    expect(api.get).toHaveBeenLastCalledWith('/profiles/9')
+  })
+})

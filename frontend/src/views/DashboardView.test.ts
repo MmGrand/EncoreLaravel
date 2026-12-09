@@ -15,6 +15,7 @@ async function mount(): Promise<void> {
     routes: [
       { path: '/', name: 'home', component: { template: '<div />' } },
       { path: '/dashboard', name: 'dashboard', component: DashboardView },
+      { path: '/profile', name: 'my-profile', component: { template: '<div />' } },
       { path: '/login', name: 'login', component: { template: '<div />' } },
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
       { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
@@ -46,6 +47,7 @@ describe('dashboard statistics', () => {
     })
     await mount()
     await vi.waitFor(() => expect(container.textContent).toContain('67%'))
+    expect(container.querySelector('a[href="/profile"]')?.textContent).toContain('Мой профиль')
     expect(container.querySelectorAll('.dashboard-stat')[1]?.textContent).toContain('3')
     expect(container.querySelectorAll('.dashboard-stat')[1]?.textContent).toContain('Прохождения ваших квизов')
     expect(container.textContent).toContain('Результаты игроков, прошедших созданные вами квизы.')

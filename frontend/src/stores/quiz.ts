@@ -22,6 +22,7 @@ export interface QuizSummary {
   description: string | null
   is_published: boolean
   creator_name?: string
+  creator_profile_id?: number | null
 }
 
 export type QuizSort = 'newest' | 'oldest' | 'title_asc' | 'title_desc'
@@ -71,7 +72,7 @@ export interface QuizPlayQuestion {
   options: QuizPlayOption[]
 }
 
-export interface QuizForPlay extends Omit<QuizSummary, 'creator_name'> {
+export interface QuizForPlay extends Omit<QuizSummary, 'creator_name' | 'creator_profile_id'> {
   is_owner: boolean
   ranked?: boolean
   questions: QuizPlayQuestion[]
@@ -94,7 +95,7 @@ export type RankedPlayState =
   | { status: 'completed'; total: number; result: RankedResult }
 
 export interface LeaderboardPage {
-  data: Array<{ id: number; place: number; user_name: string; score: number; total: number; duration_ms: number }>
+  data: Array<{ id: number; place: number; user_name: string; profile_id: number | null; score: number; total: number; duration_ms: number }>
   meta: { quiz_title: string; current_page: number; last_page: number; total: number }
 }
 
