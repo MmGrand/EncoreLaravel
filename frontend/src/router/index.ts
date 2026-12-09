@@ -64,10 +64,6 @@ export const router = createRouter({
       component: HomeView,
     },
     {
-      path: '/dashboard',
-      redirect: { name: 'my-profile' },
-    },
-    {
       path: '/profile',
       name: 'my-profile',
       component: () => import('../views/ProfileView.vue'),

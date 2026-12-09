@@ -155,8 +155,6 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page).toHaveURL(/\/profile$/)
   await expect(page.getByRole('region', { name: 'Статистика ваших квизов' }).getByText('100%', { exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Выключить звук' })).toHaveCount(0)
-  await page.goto('/dashboard')
-  await expect(page).toHaveURL(/\/profile$/)
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Главная' }).click()
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
   await page.goto('/my-attempts')
