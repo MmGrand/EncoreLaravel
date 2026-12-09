@@ -2,7 +2,6 @@
 import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useSoundStore } from '../stores/sound'
 import AudioEditor from './AudioEditor.vue'
 
 const mocks = vi.hoisted(() => {
@@ -318,14 +317,18 @@ describe('audio preview', () => {
   })
 
   it('uses the shared volume and keeps it when selecting another file', async () => {
+    expect(container.querySelector('.volume-control')).toBeNull()
     await chooseFile()
-    useSoundStore().setVolume(0.35)
+    const volume = container.querySelector<HTMLInputElement>('.volume-panel input')!
+    const sound = container.querySelector<HTMLButtonElement>('.volume-button')!
+    volume.value = '0.35'
+    volume.dispatchEvent(new Event('input'))
     await nextTick()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
-    useSoundStore().toggleMute()
+    sound.click()
     await nextTick()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0)
-    useSoundStore().toggleMute()
+    sound.click()
     await nextTick()
     expect(mocks.player.setVolume).toHaveBeenLastCalledWith(0.35)
 

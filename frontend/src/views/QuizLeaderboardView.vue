@@ -62,7 +62,11 @@ function changePage(value: number): void {
       <p v-if="leaderboard.data.length === 0" class="panel muted">Пока нет рейтинговых результатов.</p>
       <ol v-else class="page-stack">
         <li v-for="entry in leaderboard.data" :key="entry.id" class="panel">
-          <p class="eyebrow">Место {{ entry.place }} · {{ entry.user_name }}</p>
+          <p class="eyebrow">Место {{ entry.place }} ·
+            <RouterLink v-if="entry.profile_id" :to="{ name: 'profile', params: { id: entry.profile_id } }"
+              class="text-link underline">{{ entry.user_name }}</RouterLink>
+            <template v-else>{{ entry.user_name }}</template>
+          </p>
           <p class="section-title">Правильных ответов: {{ entry.score }} из {{ entry.total }}</p>
           <p>Время: {{ (entry.duration_ms / 1000).toFixed(3) }} с</p>
         </li>

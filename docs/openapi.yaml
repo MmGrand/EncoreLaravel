@@ -17,6 +17,8 @@ servers:
 tags:
   - name: Authentication
     description: Регистрация, вход и сессия пользователя
+  - name: Profiles
+    description: Музыкальные карточки участников Encore
   - name: Quizzes
     description: Создание, редактирование и прохождение квизов
   - name: Audio
@@ -143,6 +145,81 @@ paths:
           description: Профиль доступен; тело ответа отсутствует
         '401':
           $ref: '#/components/responses/Unauthenticated'
+
+  /api/profile:
+    get:
+      tags: [Profiles]
+      operationId: getOwnProfile
+      summary: Получить собственный профиль
+      security:
+        - sessionCookie: []
+      responses:
+        '200':
+          description: Музыкальная карточка текущего пользователя
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+    patch:
+      tags: [Profiles]
+      operationId: updateOwnProfile
+      summary: Изменить оформление и видимость собственного профиля
+      description: Передавайте только поля, которые нужно изменить. Для очистки жанров передайте пустой список.
+      security:
+        - sessionCookie: []
+          csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProfileSettings'
+      responses:
+        '200':
+          description: Обновлённая карточка
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /api/profiles/{id}:
+    get:
+      tags: [Profiles]
+      operationId: getPlayerProfile
+      summary: Получить открытый профиль игрока
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Идентификатор открытого профиля
+          schema:
+            type: integer
+            format: int64
+            minimum: 1
+      responses:
+        '200':
+          description: Музыкальная карточка игрока
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProfileEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          description: Профиль закрыт или отсутствует
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MessageError'
 
   /api/statistics:
     get:
@@ -868,6 +945,70 @@ components:
       properties:
         data:
           $ref: '#/components/schemas/User'
+    ProfileSettings:
+      type: object
+      properties:
+        bio:
+          type: string
+          maxLength: 280
+          nullable: true
+        favorite_artist:
+          type: string
+          maxLength: 100
+          nullable: true
+        favorite_genres:
+          type: array
+          maxItems: 3
+          uniqueItems: true
+          items:
+            type: string
+            enum: [pop, rock, hip-hop, electronic, indie, jazz, classical, metal, folk, soundtracks]
+        profile_theme:
+          type: string
+          enum: [violet, mint, sunset, blue]
+          default: violet
+        is_profile_public:
+          type: boolean
+          default: false
+    ProfileEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          allOf:
+            - $ref: '#/components/schemas/ProfileSettings'
+            - type: object
+              required: [id, name, bio, favorite_artist, favorite_genres, profile_theme, is_profile_public, statistics, quizzes]
+              properties:
+                id:
+                  type: integer
+                name:
+                  type: string
+                statistics:
+                  type: object
+                  required: [published_quiz_count, ranked_game_count, correct_percentage]
+                  properties:
+                    published_quiz_count:
+                      type: integer
+                    ranked_game_count:
+                      type: integer
+                      description: Число зачётных игр в опубликованных квизах.
+                    correct_percentage:
+                      type: integer
+                      nullable: true
+                      description: Округлённая доля правильных ответов от всех вопросов в зачётных играх в опубликованных квизах.
+                quizzes:
+                  type: array
+                  maxItems: 6
+                  description: Опубликованные квизы автора, сначала созданные позднее.
+                  items:
+                    type: object
+                    required: [id, title]
+                    properties:
+                      id:
+                        type: integer
+                      title:
+                        type: string
     RegisterRequest:
       type: object
       required: [name, email, password, password_confirmation]
@@ -976,6 +1117,10 @@ components:
         creator_name:
           type: string
           description: Имя автора присутствует в каталоге опубликованных квизов.
+        creator_profile_id:
+          type: integer
+          nullable: true
+          description: Идентификатор открытого профиля автора в каталоге, либо null для закрытого профиля.
         created_at:
           type: string
           format: date-time
@@ -1088,7 +1233,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, place, user_name, score, total, duration_ms, created_at]
+            required: [id, place, user_name, profile_id, score, total, duration_ms, created_at]
             properties:
               id:
                 type: integer
@@ -1096,6 +1241,10 @@ components:
                 type: integer
               user_name:
                 type: string
+              profile_id:
+                type: integer
+                nullable: true
+                description: Идентификатор открытого профиля игрока, либо null для закрытого профиля.
               score:
                 type: integer
               total:

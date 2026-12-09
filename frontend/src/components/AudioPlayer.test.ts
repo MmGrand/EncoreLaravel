@@ -4,7 +4,6 @@ import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../lib/api'
 import AudioPlayer from './AudioPlayer.vue'
-import { useSoundStore } from '../stores/sound'
 
 vi.mock('../lib/api', () => ({ api: { post: vi.fn() } }))
 
@@ -88,15 +87,18 @@ describe('audio player', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:prepared')
   })
 
-  it('applies shared volume to the result player immediately', async () => {
+  it('applies the local volume control to playback immediately', async () => {
     const player = container.querySelector<HTMLAudioElement>('audio')!
-    useSoundStore().setVolume(0.25)
+    const volume = container.querySelector<HTMLInputElement>('.volume-panel input')!
+    const sound = container.querySelector<HTMLButtonElement>('.volume-button')!
+    volume.value = '0.25'
+    volume.dispatchEvent(new Event('input'))
     await nextTick()
     expect(player.volume).toBe(0.25)
-    useSoundStore().toggleMute()
+    sound.click()
     await nextTick()
     expect(player.volume).toBe(0)
-    useSoundStore().toggleMute()
+    sound.click()
     await nextTick()
     expect(player.volume).toBe(0.25)
   })

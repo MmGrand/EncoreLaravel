@@ -44,6 +44,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     buffer: wavFixture(60),
   })
   await expect(page.getByRole('button', { name: 'Применить фрагмент' })).toBeVisible({ timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Выключить звук' })).toBeVisible()
   await page.getByRole('button', { name: 'Применить фрагмент' }).click()
   await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')
   await page.getByRole('textbox', { name: 'Вариант 2' }).fill('Другой ответ')
@@ -70,6 +71,17 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
   await quizCard.getByRole('button', { name: 'Опубликовать' }).click()
   await expect(quizCard.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible()
+
+  const quizListUrl = new URL(page.url())
+  await page.getByRole('link', { name: 'Профиль', exact: true }).click()
+  await expect(page).toHaveURL(/\/profile\/\d+$/)
+  const authorProfileUrl = page.url()
+  await page.getByRole('button', { name: 'Редактировать' }).click()
+  await page.getByRole('checkbox', { name: 'Показывать профиль участникам Encore' }).check()
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText('Профиль сохранён.')).toBeVisible()
+  await page.goBack()
+  await expect(page).toHaveURL(quizListUrl.href)
 
   const playerContext = await browser.newContext()
   try {
@@ -105,12 +117,15 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
     await playerPage.goto('/catalog')
     await playerPage.getByLabel('Поиск по названию').fill(suffix)
-    await expect(playerPage.locator('li.quiz-card').filter({ hasText: quizTitle })).toBeVisible()
+    const catalogQuiz = playerPage.locator('li.quiz-card').filter({ hasText: quizTitle })
+    await catalogQuiz.getByRole('link', { name: 'E2E Tester' }).click()
+    await expect(playerPage).toHaveURL(authorProfileUrl)
+    await expect(playerPage.getByRole('heading', { name: 'E2E Tester' })).toBeVisible()
+    await expect(playerPage.getByRole('button', { name: 'Редактировать' })).toHaveCount(0)
   } finally {
     await playerContext.close()
   }
 
-  const quizListUrl = new URL(page.url())
   await quizCard.getByRole('link', { name: 'Пройти' }).click()
   await expect(page.getByRole('heading', { name: questionText })).toBeVisible()
 
@@ -120,6 +135,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const audioResponsePromise = page.waitForResponse((response) =>
     response.url().startsWith(`http://localhost:${minioPort}/`) && response.request().method() === 'GET',
   )
+  await expect(page.locator('.audio-player').getByRole('button', { name: 'Выключить звук' })).toBeVisible()
   await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
   const playbackUrlResponse = await playbackUrlResponsePromise
   expect(playbackUrlResponse.ok()).toBe(true)
@@ -149,9 +165,13 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
 
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Мои квизы' }).click()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
-  await page.getByRole('link', { name: 'Кабинет' }).click()
-  await expect(page).toHaveURL(/\/dashboard$/)
-  await expect(page.getByText('100%', { exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'Профиль', exact: true }).click()
+  await expect(page).toHaveURL(authorProfileUrl)
+  const statistics = page.getByRole('region', { name: 'Статистика', exact: true })
+  await expect(statistics.getByRole('tab', { name: 'Обзор' })).toHaveAttribute('aria-selected', 'true')
+  await statistics.getByRole('tab', { name: 'Мои квизы' }).click()
+  await expect(statistics.getByRole('tabpanel', { name: 'Мои квизы' }).getByText('100%', { exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выключить звук' })).toHaveCount(0)
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Главная' }).click()
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
   await page.goto('/my-attempts')

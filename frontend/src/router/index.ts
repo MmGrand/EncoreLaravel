@@ -1,6 +1,5 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '../views/AuthView.vue'
-import DashboardView from '../views/DashboardView.vue'
 import HomeView from '../views/HomeView.vue'
 import QuizListView from '../views/QuizListView.vue'
 import QuizPlayView from '../views/QuizPlayView.vue'
@@ -65,9 +64,9 @@ export const router = createRouter({
       component: HomeView,
     },
     {
-      path: '/dashboard',
-      name: 'dashboard',
-      component: DashboardView,
+      path: '/profile/:id',
+      name: 'profile',
+      component: () => import('../views/ProfileView.vue'),
       meta: { requiresAuth: true },
     },
     {

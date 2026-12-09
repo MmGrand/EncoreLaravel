@@ -43,7 +43,7 @@ class RankedQuizPlayController extends Controller
             ->selectRaw('RANK() OVER (ORDER BY score DESC, duration_ms ASC) AS place');
         $results = DB::query()->fromSub($ranked, 'ranked')
             ->join('users', 'users.id', '=', 'ranked.user_id')
-            ->select('ranked.id', 'ranked.place', 'users.name as user_name', 'ranked.score', 'ranked.total', 'ranked.duration_ms', 'ranked.created_at')
+            ->select('ranked.id', 'ranked.place', 'users.name as user_name', 'users.is_profile_public', 'users.id as profile_id', 'ranked.score', 'ranked.total', 'ranked.duration_ms', 'ranked.created_at')
             ->orderBy('ranked.place')->orderBy('ranked.created_at')->orderBy('ranked.id')
             ->paginate(20);
 
@@ -52,6 +52,7 @@ class RankedQuizPlayController extends Controller
                 'id' => (int) $entry->id,
                 'place' => (int) $entry->place,
                 'user_name' => $entry->user_name,
+                'profile_id' => $entry->is_profile_public ? (int) $entry->profile_id : null,
                 'score' => (int) $entry->score,
                 'total' => (int) $entry->total,
                 'duration_ms' => (int) $entry->duration_ms,
