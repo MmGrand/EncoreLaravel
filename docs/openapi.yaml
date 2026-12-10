@@ -1192,6 +1192,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: Отображаемое имя исполнителя или список соисполнителей через запятую. Засчитывается полная строка или имя любого из списка, с учётом исключений.
         song_title:
           type: string
           minLength: 1

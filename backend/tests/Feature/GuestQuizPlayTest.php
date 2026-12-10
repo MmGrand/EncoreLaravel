@@ -73,11 +73,13 @@ class GuestQuizPlayTest extends TestCase
 
         $this->getJson($url)->assertOk()->assertJsonPath('data.questions.0.answer_mode', 'text')
             ->assertJsonMissingPath('data.questions.0.text_answer');
-        $this->postJson("$url/questions/{$question->id}/answer", ['answer_text' => 'Депеш Мод'])
-            ->assertOk()->assertExactJson(['correct_artist' => 'Depeche Mode', 'is_correct' => true]);
+        $this->postJson("$url/questions/{$question->id}/answer", ['answer_text' => 'Juice j'])
+            ->assertOk()->assertExactJson(['correct_artist' => 'Katy Perry, Juice J', 'is_correct' => true]);
+        $this->postJson("$url/result", ['answers' => [['question_id' => $question->id, 'answer_text' => 'Juice j']]])
+            ->assertOk()->assertJsonPath('score', 1)->assertJsonPath('details.0.correct_artist', 'Katy Perry, Juice J');
         $this->postJson("$url/result", ['answers' => [['question_id' => $question->id, 'answer_text' => null]]])
             ->assertOk()->assertJsonPath('score', 0)->assertJsonPath('is_saved', false)
-            ->assertJsonPath('details.0.song_title', 'Enjoy the Silence');
+            ->assertJsonPath('details.0.song_title', 'Dark Horse');
     }
 
     public function test_guest_routes_return_404_for_inaccessible_quizzes_and_cross_quiz_questions(): void
@@ -152,9 +154,9 @@ class GuestQuizPlayTest extends TestCase
             'audio_duration_ms' => 20000,
             'position' => 0,
             'text_answer' => $quiz->answer_mode === 'text' ? [
-                'artist' => 'Depeche Mode',
-                'song_title' => 'Enjoy the Silence',
-                'alternatives' => ['Депеш Мод'],
+                'artist' => 'Katy Perry, Juice J',
+                'song_title' => 'Dark Horse',
+                'alternatives' => [],
                 'excluded' => [],
             ] : null,
         ]);

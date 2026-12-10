@@ -102,7 +102,7 @@ function moveOption(index: number, direction: -1 | 1): void {
           <input v-model.trim="question.text_answer.song_title" required maxlength="255" class="input" />
         </label>
       </div>
-      <p class="muted text-sm">Игрок вводит исполнителя. Название песни появится в итогах квиза.</p>
+      <p class="muted text-sm">Перечислите соисполнителей через запятую. Игроку достаточно назвать одного. Название песни появится в итогах квиза.</p>
       <details class="panel-raised space-y-3">
         <summary class="cursor-pointer">Альтернативы и исключения</summary>
         <label class="field">Альтернативные написания
@@ -111,7 +111,7 @@ function moveOption(index: number, direction: -1 | 1): void {
         <label class="field">Незасчитываемые ответы
           <textarea v-model="excluded" rows="2" class="input" />
         </label>
-        <p class="muted text-sm">Разделяйте ответы точкой с запятой. Исключения имеют приоритет.</p>
+        <p class="muted text-sm">Разделяйте ответы точкой с запятой. Если запятая входит в название группы, отдельные части названия можно добавить в исключения.</p>
       </details>
     </fieldset>
     <fieldset v-else :disabled="disabled" class="space-y-3">
