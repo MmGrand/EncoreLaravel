@@ -648,7 +648,7 @@ paths:
       tags: [Quizzes]
       operationId: revealCorrectAnswer
       summary: Проверить ответ или таймаут
-      description: Тренировочный режим доступен автору или игроку с сохранённым результатом, в том числе старым результатом без времени. Передайте выбранный `option_id` или `null` при таймауте.
+      description: Тренировочный режим доступен автору или игроку с сохранённым результатом. Передайте одно поле согласно формату квиза, `option_id` или `answer_text`. При таймауте передайте в этом поле `null`.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -661,7 +661,7 @@ paths:
               $ref: '#/components/schemas/AnswerQuestionRequest'
       responses:
         '200':
-          description: Идентификатор правильного варианта
+          description: Идентификатор правильного варианта либо правильный исполнитель и вердикт. Название песни появится в итогах квиза.
           content:
             application/json:
               schema:
@@ -705,7 +705,7 @@ paths:
       operationId: startRankedQuizQuestion
       summary: Начать или восстановить текущий рейтинговый вопрос
       description: |
-        Первая команда создаёт попытку и блокирует изменение вопросов квиза.
+        Первая команда создаёт попытку и блокирует изменение формата и вопросов квиза.
         Клиент отправляет команду при нажатии Play. Сервер запускает 20-секундный
         таймер до загрузки аудио; задержка сети и загрузки входит во время.
         Повторный запрос возвращает тот же вопрос.
@@ -747,7 +747,8 @@ paths:
       operationId: answerRankedQuizQuestion
       summary: Зафиксировать ответ на текущий вопрос
       description: |
-        Первый ответ фиксируется сервером до раскрытия правильного варианта.
+        Первый ответ фиксируется сервером до раскрытия правильного варианта или исполнителя.
+        В текстовом формате название песни появится в итогах квиза.
         Ответ после дедлайна становится пропуском; `null` допустим только после
         истечения времени. Повтор того же ответа возвращает сохранённое состояние.
       security:
@@ -1060,6 +1061,39 @@ components:
           type: string
         position:
           type: integer
+    AnswerMode:
+      type: string
+      enum: [choice, text]
+      default: choice
+    TextAnswer:
+      type: object
+      additionalProperties: false
+      required: [artist, song_title]
+      properties:
+        artist:
+          type: string
+          minLength: 1
+          maxLength: 255
+        song_title:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Видно игроку в итогах прохождения.
+        alternatives:
+          type: array
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
+        excluded:
+          type: array
+          maxItems: 20
+          description: Точные совпадения после нормализации отклоняются до проверки допустимых ответов и опечаток.
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
     Question:
       type: object
       required: [id, text, audio_path, audio_duration_ms, position, options]
@@ -1075,6 +1109,8 @@ components:
           nullable: true
         position:
           type: integer
+        text_answer:
+          $ref: '#/components/schemas/TextAnswer'
         options:
           type: array
           items:
@@ -1094,13 +1130,17 @@ components:
           nullable: true
         position:
           type: integer
+        answer_mode:
+          type: string
+          enum: [text]
+          description: Присутствует в текстовом квизе. Если поле отсутствует, вопрос предлагает выбор варианта.
         options:
           type: array
           items:
             $ref: '#/components/schemas/PlayOption'
     Quiz:
       type: object
-      required: [id, title, description, is_published, created_at, updated_at]
+      required: [id, title, description, answer_mode, is_published, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -1109,6 +1149,8 @@ components:
         description:
           type: string
           nullable: true
+        answer_mode:
+          $ref: '#/components/schemas/AnswerMode'
         is_published:
           type: boolean
         questions_locked:
@@ -1187,22 +1229,15 @@ components:
         result:
           $ref: '#/components/schemas/RankedResult'
     RankedAnswer:
-      type: object
-      required: [question_id, chosen_option_id, correct_option_id, is_correct, duration_ms]
-      properties:
-        question_id:
-          type: integer
-        chosen_option_id:
-          type: integer
-          nullable: true
-        correct_option_id:
-          type: integer
-        is_correct:
-          type: boolean
-        duration_ms:
-          type: integer
-          minimum: 0
-          maximum: 20000
+      allOf:
+        - $ref: '#/components/schemas/QuizAttemptDetail'
+        - type: object
+          required: [duration_ms]
+          properties:
+            duration_ms:
+              type: integer
+              minimum: 0
+              maximum: 20000
     RankedResult:
       type: object
       required: [score, total, duration_ms, details, questions, is_saved]
@@ -1362,8 +1397,19 @@ components:
               description: ID существующего варианта этого вопроса
     QuestionInput:
       type: object
-      description: Вопрос с 2-6 вариантами ответа, среди которых ровно один правильный.
-      required: [text, audio_path, options]
+      description: В формате `choice` требуется от 2 до 6 вариантов, среди которых один правильный. В формате `text` требуется `text_answer` и допустим пустой список вариантов.
+      required: [text, audio_path]
+      oneOf:
+        - required: [options]
+          not:
+            required: [text_answer]
+          properties:
+            options:
+              minItems: 2
+        - required: [text_answer]
+          properties:
+            options:
+              maxItems: 0
       properties:
         text:
           type: string
@@ -1374,9 +1420,10 @@ components:
           type: integer
           minimum: 0
           description: При сохранении длительность WAV определяется сервером.
+        text_answer:
+          $ref: '#/components/schemas/TextAnswer'
         options:
           type: array
-          minItems: 2
           maxItems: 6
           items:
             $ref: '#/components/schemas/OptionInput'
@@ -1391,13 +1438,13 @@ components:
               description: ID существующего вопроса этого квиза
             options:
               type: array
-              minItems: 2
               maxItems: 6
               items:
                 $ref: '#/components/schemas/OptionUpdateInput'
     CreateQuizRequest:
       type: object
       required: [title, questions]
+      description: Все вопросы используют один формат. Если `answer_mode` отсутствует, используется `choice`.
       properties:
         title:
           type: string
@@ -1406,6 +1453,8 @@ components:
           type: string
           nullable: true
           maxLength: 2000
+        answer_mode:
+          $ref: '#/components/schemas/AnswerMode'
         questions:
           type: array
           minItems: 1
@@ -1414,6 +1463,7 @@ components:
     UpdateQuizRequest:
       type: object
       required: [title, questions]
+      description: Все вопросы используют один формат. После первого старта рейтингового прохождения можно изменить только название и описание квиза.
       properties:
         title:
           type: string
@@ -1422,6 +1472,8 @@ components:
           type: string
           nullable: true
           maxLength: 2000
+        answer_mode:
+          $ref: '#/components/schemas/AnswerMode'
         questions:
           type: array
           minItems: 1
@@ -1430,13 +1482,25 @@ components:
 
     AnswerQuestionRequest:
       type: object
-      required: [option_id]
+      oneOf:
+        - required: [option_id]
+        - required: [answer_text]
       properties:
         option_id:
           type: integer
           nullable: true
           minimum: 1
           description: ID выбранного варианта или `null` при таймауте
+        answer_text:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: |
+            Введённый исполнитель или `null` при таймауте. При сравнении
+            нормализуются регистр, пробелы, е/ё, дефисы и кавычки. Совпадение
+            с исключением отменяет зачёт. В имени или альтернативе из пяти
+            и более букв или цифр допускается одна вставка, удаление,
+            замена или перестановка соседних символов.
     QuizAttemptRequest:
       type: object
       required: [answers]
@@ -1449,17 +1513,14 @@ components:
           type: array
           minItems: 1
           items:
-            type: object
-            required: [question_id, option_id]
-            properties:
-              question_id:
-                type: integer
-                minimum: 1
-              option_id:
-                type: integer
-                nullable: true
-                minimum: 1
-                description: ID выбранного варианта или `null` при пропуске
+            allOf:
+              - $ref: '#/components/schemas/AnswerQuestionRequest'
+              - type: object
+                required: [question_id]
+                properties:
+                  question_id:
+                    type: integer
+                    minimum: 1
     QuizAttemptHistoryPage:
       type: object
       required: [data, meta]
@@ -1535,10 +1596,40 @@ components:
           type: boolean
     CorrectAnswer:
       type: object
-      required: [correct_option_id]
+      oneOf:
+        - required: [correct_option_id]
+        - required: [correct_artist, is_correct]
       properties:
         correct_option_id:
           type: integer
+        correct_artist:
+          type: string
+        is_correct:
+          type: boolean
+    QuizAttemptDetail:
+      type: object
+      required: [question_id, is_correct]
+      oneOf:
+        - required: [correct_option_id, chosen_option_id]
+        - required: [correct_artist, answer_text]
+      properties:
+        question_id:
+          type: integer
+        is_correct:
+          type: boolean
+        correct_option_id:
+          type: integer
+        chosen_option_id:
+          type: integer
+          nullable: true
+        answer_text:
+          type: string
+          nullable: true
+        correct_artist:
+          type: string
+        song_title:
+          type: string
+          description: Присутствует в текстовом формате только в итогах прохождения.
     QuizAttemptResult:
       type: object
       required: [score, total, is_saved, details]
@@ -1553,22 +1644,7 @@ components:
         details:
           type: array
           items:
-            type: object
-            required:
-              - question_id
-              - correct_option_id
-              - chosen_option_id
-              - is_correct
-            properties:
-              question_id:
-                type: integer
-              correct_option_id:
-                type: integer
-              chosen_option_id:
-                type: integer
-                nullable: true
-              is_correct:
-                type: boolean
+            $ref: '#/components/schemas/QuizAttemptDetail'
 
     AudioUploadUrlRequest:
       type: object

@@ -5,14 +5,14 @@ import QuizPlayQuestion from '../components/QuizPlayQuestion.vue'
 import QuizPlayResult from '../components/QuizPlayResult.vue'
 import RankedQuizPlay from '../components/RankedQuizPlay.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import { useQuizStore, type QuizAttemptResult, type QuizForPlay } from '../stores/quiz'
+import { useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
 
 const QUESTION_TIME_SECONDS = 20
 
 const route = useRoute()
 const store = useQuizStore()
 const quiz = ref<QuizForPlay | null>(null)
-const answers = ref<Record<number, number | null>>({})
+const answers = ref<Record<number, number | string | null>>({})
 const currentIndex = ref(0)
 const result = ref<QuizAttemptResult | null>(null)
 const loading = ref(false)
@@ -21,6 +21,7 @@ const error = ref('')
 const revealingAnswer = ref(false)
 const revealError = ref('')
 const correctOptionId = ref<number | null>(null)
+const textFeedback = ref<QuizTextFeedback | null>(null)
 const remainingTimeMs = ref(QUESTION_TIME_SECONDS * 1000)
 const timerStarted = ref(false)
 let loadGeneration = 0
@@ -29,11 +30,10 @@ let timerDeadline = 0
 let attemptKey = ''
 
 const currentQuestion = computed(() => quiz.value?.questions[currentIndex.value] ?? null)
-const hasAnsweredCurrent = computed(() => {
-  const question = currentQuestion.value
-  return question !== null && answers.value[question.id] !== undefined
-})
-const canAnswer = computed(() => timerStarted.value && !hasAnsweredCurrent.value && !submitting.value)
+const currentAnswer = computed(() => currentQuestion.value === null ? undefined : answers.value[currentQuestion.value.id])
+const hasAnsweredCurrent = computed(() => currentAnswer.value !== undefined)
+const hasFeedback = computed(() => correctOptionId.value !== null || textFeedback.value !== null)
+const canAnswer = computed(() => timerStarted.value && remainingTimeMs.value > 0 && !hasAnsweredCurrent.value && !submitting.value)
 function stopQuestionTimer(): void {
   if (questionTimer !== null) {
     clearInterval(questionTimer)
@@ -69,12 +69,15 @@ async function revealAnswer(): Promise<void> {
   revealingAnswer.value = true
   revealError.value = ''
   try {
-    const optionId = await store.checkAnswer(currentQuiz.id, question.id, answer)
-    if (generation === loadGeneration && currentQuestion.value?.id === question.id) {
-      if (!question.options.some((option) => option.id === optionId)) {
-        throw new Error('Вариант ответа не найден.')
+    if (question.answer_mode === 'text') {
+      const feedback = await store.checkTextAnswer(currentQuiz.id, question.id, typeof answer === 'string' ? answer : null)
+      if (generation === loadGeneration && currentQuestion.value?.id === question.id) textFeedback.value = feedback
+    } else {
+      const optionId = await store.checkAnswer(currentQuiz.id, question.id, typeof answer === 'number' ? answer : null)
+      if (generation === loadGeneration && currentQuestion.value?.id === question.id) {
+        if (!question.options.some(option => option.id === optionId)) throw new Error('Вариант ответа не найден.')
+        correctOptionId.value = optionId
       }
-      correctOptionId.value = optionId
     }
   } catch {
     if (generation === loadGeneration && currentQuestion.value?.id === question.id) {
@@ -90,6 +93,7 @@ function resetQuestionTimer(): void {
   timerStarted.value = false
   remainingTimeMs.value = QUESTION_TIME_SECONDS * 1000
   correctOptionId.value = null
+  textFeedback.value = null
   revealError.value = ''
 }
 
@@ -125,13 +129,13 @@ watch([currentIndex, quiz, result], resetQuestionTimer)
 onBeforeUnmount(stopQuestionTimer)
 
 function nextQuestion(): void {
-  if (!hasAnsweredCurrent.value || correctOptionId.value === null || !quiz.value || currentIndex.value >= quiz.value.questions.length - 1) return
+  if (!hasAnsweredCurrent.value || !hasFeedback.value || !quiz.value || currentIndex.value >= quiz.value.questions.length - 1) return
   currentIndex.value += 1
 }
 
-function selectOption(optionId: number): void {
-  if (!currentQuestion.value || result.value || !canAnswer.value) return
-  answers.value[currentQuestion.value.id] = optionId
+function answerQuestion(answer: number | string): void {
+  if (!currentQuestion.value || result.value || !canAnswer.value || Date.now() >= timerDeadline) return
+  answers.value[currentQuestion.value.id] = answer
   stopQuestionTimer()
   void revealAnswer()
 }
@@ -147,12 +151,16 @@ async function submit(): Promise<void> {
   submitting.value = true
   error.value = ''
   try {
-    result.value = await store.submitAttempt(currentQuiz.id, currentQuiz.questions.map((question) => ({
-      question_id: question.id,
-      option_id: answers.value[question.id] ?? null,
-    })), attemptKey)
+    result.value = await store.submitAttempt(currentQuiz.id, currentQuiz.questions.map((question) => {
+      const answer = answers.value[question.id]
+      return question.answer_mode === 'text'
+        ? { question_id: question.id, answer_text: typeof answer === 'string' ? answer : null }
+        : { question_id: question.id, option_id: typeof answer === 'number' ? answer : null }
+    }), attemptKey)
   } catch {
-    error.value = 'Не удалось отправить ответы. Ваши выборы сохранены — попробуйте ещё раз.'
+    error.value = currentQuiz.questions.some(question => question.answer_mode === 'text')
+      ? 'Не удалось отправить ответы. Введённые ответы сохранены в текущем прохождении. Попробуйте ещё раз.'
+      : 'Не удалось отправить ответы. Ваши выборы сохранены — попробуйте ещё раз.'
   } finally {
     submitting.value = false
   }
@@ -194,8 +202,9 @@ async function startPractice(): Promise<void> {
     <QuizPlayQuestion v-else-if="quiz && currentQuestion"
       :title="quiz.title" :question="currentQuestion" :index="currentIndex" :total="quiz.questions.length"
       :remaining-ms="remainingTimeMs" :timer-started="timerStarted" :answered="hasAnsweredCurrent"
-      :selected-option-id="answers[currentQuestion.id]" :correct-option-id="correctOptionId"
-      :can-answer="canAnswer" :ranked="false" @started="startQuestionTimer" @answer="selectOption">
+      :selected-option-id="typeof currentAnswer === 'string' ? undefined : currentAnswer" :correct-option-id="correctOptionId"
+      :submitted-text="typeof currentAnswer === 'number' ? undefined : currentAnswer" :text-feedback="textFeedback"
+      :can-answer="canAnswer" :ranked="false" @started="startQuestionTimer" @answer="answerQuestion">
       <p v-if="revealingAnswer" role="status" class="muted">Загружаем правильный ответ…</p>
       <p v-if="revealError" role="alert" class="notice notice-error">{{ revealError }}</p>
       <button
@@ -207,7 +216,7 @@ async function startPractice(): Promise<void> {
         Повторить загрузку ответа
       </button>
       <button
-        v-else-if="hasAnsweredCurrent && !revealingAnswer && correctOptionId !== null && currentIndex < quiz.questions.length - 1"
+        v-else-if="hasAnsweredCurrent && !revealingAnswer && hasFeedback && currentIndex < quiz.questions.length - 1"
         type="button"
         class="button button-primary play-next"
         @click="nextQuestion"
@@ -215,7 +224,7 @@ async function startPractice(): Promise<void> {
         Следующий трек <span aria-hidden="true">→</span>
       </button>
       <button
-        v-else-if="hasAnsweredCurrent && !revealingAnswer && correctOptionId !== null && !error"
+        v-else-if="hasAnsweredCurrent && !revealingAnswer && hasFeedback && !error"
         type="button"
         class="button button-primary play-next"
         :disabled="submitting"

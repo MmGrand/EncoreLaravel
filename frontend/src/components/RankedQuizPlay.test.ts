@@ -73,6 +73,32 @@ afterEach(() => {
 })
 
 describe('ranked quiz play', () => {
+  it('sends a ranked artist answer and shows song details only on the result screen', async () => {
+    const textQuestion = { ...question, answer_mode: 'text', options: [] }
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { status: 'ready', total: 1, question: textQuestion } })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question: textQuestion } })
+      .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: {
+        score: 0, total: 1, duration_ms: 1000, questions: [textQuestion], is_saved: true,
+        details: [{ question_id: 11, answer_text: 'Кино', correct_artist: 'Сплин',
+          song_title: 'Выхода нет', is_correct: false, duration_ms: 1000 }],
+      } } })
+    await mount()
+    button('Воспроизвести трек').click()
+    const input = container.querySelector<HTMLInputElement>('form input')!
+    await vi.waitFor(() => expect(input.disabled).toBe(false))
+    input.value = 'Кино'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await vi.waitFor(() => expect(button('Ответить').disabled).toBe(false))
+    button('Ответить').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Ответ не засчитан.'))
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/ranked-play/questions/11/answer', { answer_text: 'Кино' })
+    expect(container.textContent).toContain('Исполнитель: Сплин')
+    expect(container.textContent).not.toContain('Выхода нет')
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Песня: Выхода нет'))
+  })
+
   it('starts on the server and displays the saved result and exact time', async () => {
     vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question } })

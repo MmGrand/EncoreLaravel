@@ -12,7 +12,7 @@ class QuizWriter
     public function __construct(private QuizAudio $audio) {}
 
     /**
-     * @param  array{title: string, description?: string|null, questions: list<array{id?: int|string, text: string, audio_path: string, audio_duration_ms?: int, options: list<array{id?: int|string, text: string, is_correct: bool}>}>}  $data
+     * @param  array{title: string, description?: string|null, answer_mode?: string, questions: list<array>}  $data
      */
     public function create(User $user, array $data): Quiz
     {
@@ -22,6 +22,7 @@ class QuizWriter
             $quiz = $user->quizzes()->create([
                 'title' => $data['title'],
                 'description' => $data['description'] ?? null,
+                'answer_mode' => $data['answer_mode'] ?? 'choice',
             ]);
             $this->sync($quiz, $data['questions'], $reservations, $user->id);
 
@@ -30,7 +31,7 @@ class QuizWriter
     }
 
     /**
-     * @param  array{title: string, description?: string|null, questions: list<array{id?: int|string, text: string, audio_path: string, audio_duration_ms?: int, options: list<array{id?: int|string, text: string, is_correct: bool}>}>}  $data
+     * @param  array{title: string, description?: string|null, answer_mode?: string, questions: list<array>}  $data
      */
     public function update(User $user, Quiz $quiz, array $data): Quiz
     {
@@ -38,7 +39,11 @@ class QuizWriter
 
         return DB::transaction(function () use ($user, $quiz, $data, $reservations) {
             $quiz = $user->quizzes()->lockForUpdate()->findOrFail($quiz->getKey());
+            $answerMode = $data['answer_mode'] ?? 'choice';
             if ($quiz->questions_locked_at !== null) {
+                if ($answerMode !== $quiz->answer_mode) {
+                    throw ValidationException::withMessages(['answer_mode' => 'Формат ответа нельзя изменить после начала рейтингового прохождения.']);
+                }
                 $this->ensureQuestionsUnchanged($quiz, $data['questions']);
                 DB::table('audio_deletions')->whereIn('object_key', $reservations)->delete();
                 $quiz->update(['title' => $data['title'], 'description' => $data['description'] ?? null]);
@@ -48,6 +53,7 @@ class QuizWriter
             $quiz->update([
                 'title' => $data['title'],
                 'description' => $data['description'] ?? null,
+                'answer_mode' => $answerMode,
             ]);
             $this->sync($quiz, $data['questions'], $reservations, $user->id);
 
@@ -64,9 +70,10 @@ class QuizWriter
 
         foreach ($existing as $index => $question) {
             $input = $questions[$index];
-            $options = $input['options'];
+            $options = $input['options'] ?? [];
             $unchanged = isset($input['id']) && (int) $input['id'] === $question->id
                 && $input['text'] === $question->text && $input['audio_path'] === $question->audio_path
+                && $this->textAnswer($input) === $this->textAnswer(['text_answer' => $question->text_answer])
                 && count($options) === $question->options->count();
             foreach ($question->options as $optionIndex => $option) {
                 $candidate = $options[$optionIndex] ?? null;
@@ -96,6 +103,21 @@ class QuizWriter
         return array_map(fn () => $this->audio->reserve(), $questions);
     }
 
+    private function textAnswer(array $question): ?array
+    {
+        $answer = $question['text_answer'] ?? null;
+        if ($answer === null) {
+            return null;
+        }
+
+        return [
+            'artist' => $answer['artist'],
+            'song_title' => $answer['song_title'],
+            'alternatives' => $answer['alternatives'] ?? [],
+            'excluded' => $answer['excluded'] ?? [],
+        ];
+    }
+
     private function sync(Quiz $quiz, array $questions, array $reservations, int $userId): void
     {
         $existing = $quiz->questions()->with('options')->get()->keyBy('id');
@@ -105,7 +127,7 @@ class QuizWriter
                 throw ValidationException::withMessages(["questions.{$i}.id" => 'Вопрос не принадлежит квизу.']);
             }
             $optionIds = $question?->options->modelKeys() ?? [];
-            foreach ($item['options'] as $j => $option) {
+            foreach ($item['options'] ?? [] as $j => $option) {
                 if (isset($option['id']) && ! in_array((int) $option['id'], $optionIds, true)) {
                     throw ValidationException::withMessages(["questions.{$i}.options.{$j}.id" => 'Вариант не принадлежит вопросу.']);
                 }
@@ -130,20 +152,26 @@ class QuizWriter
                     $this->audio->scheduleDeletion($question->audio_path);
                 }
             }
-            $values = ['text' => $item['text'], 'position' => $i, 'audio_path' => $path, 'audio_duration_ms' => $duration];
+            $values = ['text' => $item['text'], 'position' => $i, 'audio_path' => $path, 'audio_duration_ms' => $duration, 'text_answer' => $this->textAnswer($item)];
             if ($question) {
                 $question->update($values);
             } else {
                 $question = $quiz->questions()->create($values);
             }
             $keepQuestions[] = $question->id;
+            $inputOptions = $item['options'] ?? [];
+            if ($inputOptions === []) {
+                $question->options()->delete();
+
+                continue;
+            }
             $options = $question->options()->get()->keyBy('id');
             if ($options->isNotEmpty()) {
-                $offset = $options->max('position') + count($item['options']) + 1;
+                $offset = $options->max('position') + count($inputOptions) + 1;
                 $question->options()->update(['position' => DB::raw('position + '.(int) $offset)]);
             }
             $keepOptions = [];
-            foreach ($item['options'] as $j => $option) {
+            foreach ($inputOptions as $j => $option) {
                 $values = ['text' => $option['text'], 'is_correct' => $option['is_correct'], 'position' => $j];
                 $record = isset($option['id']) ? $options->get($option['id']) : null;
                 if ($record) {

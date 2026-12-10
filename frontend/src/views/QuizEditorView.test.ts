@@ -41,9 +41,16 @@ function button(text: string): HTMLButtonElement {
   return result
 }
 
-async function setValue(element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement, value: string): Promise<void> {
+async function chooseAnswerMode(label: string): Promise<void> {
+  container.querySelector<HTMLElement>('summary')!.click()
+  await nextTick()
+  button(label).click()
+  await nextTick()
+}
+
+async function setValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
   element.value = value
-  element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input', { bubbles: true }))
+  element.dispatchEvent(new Event('input', { bubbles: true }))
   await nextTick()
 }
 
@@ -210,7 +217,7 @@ describe('quiz editor', () => {
     await nextTick()
     button('Сохранить квиз').click()
     await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith('/quizzes', {
-      title: 'Музыка', description: null,
+      title: 'Музыка', description: null, answer_mode: 'choice',
       questions: [{ text: 'Что играет?', audio_path: 'audio/new.wav', options: [
         { text: 'Да', is_correct: false }, { text: 'Нет', is_correct: true },
       ] }],
@@ -240,6 +247,82 @@ describe('quiz editor', () => {
     expect(container.querySelector<HTMLInputElement>('input[maxlength="255"]')?.value).toBe('Черновик')
   })
 
+  it('restores a legacy draft with the choice format', async () => {
+    await writeDraft('1:quiz:new', {
+      version: 1, title: 'Старый черновик', description: '', serverUpdatedAt: null, questions: [newQuestion()],
+    })
+    await mount()
+    button('Восстановить').click()
+    await nextTick()
+    expect(container.querySelector('summary')?.textContent).toContain('Выбор варианта')
+    button('Редактировать').click()
+    await nextTick()
+    expect(container.querySelector('input[aria-label="Вариант 1"]')).not.toBeNull()
+  })
+
+  it('keeps answers while switching formats and restores the text question from the draft', async () => {
+    await mount()
+    button('Редактировать').click()
+    await nextTick()
+    await setValue(container.querySelector('input[aria-label="Вариант 1"]')!, 'Первый вариант')
+    await setValue(container.querySelector('article > label textarea')!, 'Угадайте исполнителя')
+    button('Подготовить аудио').click()
+    await nextTick()
+    button('К вопросам').click()
+    await nextTick()
+    await chooseAnswerMode('Ввод исполнителя')
+    button('Редактировать').click()
+    await nextTick()
+    const [artist, song] = container.querySelectorAll<HTMLInputElement>('article fieldset input')
+    await setValue(artist!, 'Depeche Mode')
+    await setValue(song!, 'Enjoy the Silence')
+    const [alternatives, excluded] = container.querySelectorAll<HTMLTextAreaElement>('article details textarea')
+    await setValue(alternatives!, 'Депеш Мод; DM; ')
+    await setValue(excluded!, 'Депеш Модд')
+    button('К вопросам').click()
+    await nextTick()
+    await chooseAnswerMode('Выбор варианта')
+    button('Редактировать').click()
+    await nextTick()
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Вариант 1"]')?.value).toBe('Первый вариант')
+    button('К вопросам').click()
+    await nextTick()
+    await chooseAnswerMode('Ввод исполнителя')
+    await vi.waitFor(async () => {
+      const draft = await readDraft('1:quiz:new')
+      expect(draft?.answerMode).toBe('text')
+      expect(draft?.questions[0]?.audio).toBeInstanceOf(Blob)
+      expect(draft?.questions[0]?.question.text_answer).toEqual({
+        artist: 'Depeche Mode', song_title: 'Enjoy the Silence',
+        alternatives: ['Депеш Мод', 'DM'], excluded: ['Депеш Модд'],
+      })
+    })
+    app.unmount()
+    container.remove()
+    await mount()
+    button('Восстановить').click()
+    await nextTick()
+    expect(container.querySelector('summary')?.textContent).toContain('Ввод исполнителя')
+    button('Редактировать').click()
+    await nextTick()
+    expect(container.querySelector('article fieldset input')).toHaveProperty('value', 'Depeche Mode')
+    expect(container.querySelector('article details textarea')).toHaveProperty('value', 'Депеш Мод; DM')
+    expect(container.querySelector('input[aria-label="Вариант 1"]')).toBeNull()
+    expect(container.textContent).toContain('Новый фрагмент будет сохранён')
+  })
+
+  it('shows the saved answer format and lock status without a dropdown when questions are locked', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: {
+      id: 8, title: 'Квиз', description: null, is_published: true, questions_locked: true,
+      answer_mode: 'text', questions: [],
+    } } })
+    await mount('/quizzes/8/edit')
+    const format = container.querySelector('[role="group"][aria-disabled="true"]')
+    expect(format?.textContent).toContain('Ввод исполнителя')
+    expect(format?.textContent).toContain('Заблокировано')
+    expect(container.querySelector('summary')).toBeNull()
+  })
+
   it('moves questions with the keyboard on the drag handle', async () => {
     await mount()
     button('Редактировать').click()
@@ -260,7 +343,7 @@ describe('quiz editor', () => {
       expect.stringContaining('Второй'), expect.stringContaining('Первый'),
     ])
     expect(document.activeElement).toBe(handle)
-    expect(container.querySelector('select')).toBeNull()
+    expect(container.querySelector('.question-row select')).toBeNull()
   })
 
   it('preserves the original saved audio when a replacement is cancelled', async () => {

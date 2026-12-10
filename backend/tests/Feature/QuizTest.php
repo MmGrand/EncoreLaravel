@@ -9,6 +9,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 use Mockery;
 use Tests\TestCase;
 
@@ -51,6 +52,59 @@ class QuizTest extends TestCase
         }
         $disk->shouldReceive('mimeType')->andReturn($mime);
         Storage::shouldReceive('disk')->with('s3')->andReturn($disk);
+    }
+
+    public function test_text_quiz_can_change_format_before_lock_and_hide_answer_data_during_practice(): void
+    {
+        $this->audioDisk();
+        $owner = User::factory()->create();
+        $this->upload($owner, 'audio/text.wav');
+        $this->actingAs($owner);
+        $choicePayload = $this->payload('audio/text.wav');
+        $payload = $choicePayload;
+        $payload['answer_mode'] = 'text';
+        unset($payload['questions'][0]['options']);
+        $this->postJson('/api/quizzes', $payload)->assertUnprocessable()
+            ->assertJsonValidationErrors(['questions.0.text_answer.artist', 'questions.0.text_answer.song_title']);
+        $payload['questions'][0]['text_answer'] = [
+            'artist' => 'Ёлка', 'song_title' => 'Прованс',
+            'alternatives' => ['Forest'], 'excluded' => ['Forast'],
+        ];
+        $quiz = $this->postJson('/api/quizzes', $payload)->assertCreated()
+            ->assertJsonPath('data.answer_mode', 'text')
+            ->assertJsonPath('data.questions.0.text_answer.excluded', ['Forast'])->json('data');
+        $id = $quiz['id'];
+        $question = $quiz['questions'][0];
+        $questionId = $question['id'];
+
+        $choicePayload['questions'][0]['id'] = $questionId;
+        $choicePayload['questions'][0]['audio_path'] = $question['audio_path'];
+        $this->putJson("/api/quizzes/$id", $choicePayload)->assertOk()
+            ->assertJsonPath('data.answer_mode', 'choice')
+            ->assertJsonMissingPath('data.questions.0.text_answer');
+        $payload['questions'][0]['id'] = $questionId;
+        $payload['questions'][0]['audio_path'] = $question['audio_path'];
+        $this->putJson("/api/quizzes/$id", $payload)->assertOk()->assertJsonCount(0, 'data.questions.0.options');
+
+        $this->getJson("/api/quizzes/$id/play")->assertOk()
+            ->assertJsonPath('data.questions.0.answer_mode', 'text')
+            ->assertJsonMissingPath('data.questions.0.text_answer');
+        $answerUrl = "/api/quizzes/$id/questions/$questionId/answer";
+        $this->postJson($answerUrl, ['answer_text' => 'Forest', 'option_id' => null])->assertUnprocessable()
+            ->assertJsonValidationErrors('option_id');
+        $this->postJson($answerUrl, ['answer_text' => 'Forast'])->assertOk()
+            ->assertExactJson(['correct_artist' => 'Ёлка', 'is_correct' => false]);
+        $attempt = ['idempotency_key' => (string) Str::uuid(), 'answers' => [
+            ['question_id' => $questionId, 'answer_text' => 'Forets'],
+        ]];
+        $result = $this->postJson("/api/quizzes/$id/attempts", $attempt)->assertOk()
+            ->assertJsonPath('score', 1)
+            ->assertJsonPath('details.0.answer_text', 'Forets')
+            ->assertJsonPath('details.0.song_title', 'Прованс')->json();
+        $this->postJson("/api/quizzes/$id/attempts", $attempt)->assertOk()->assertExactJson($result);
+        $attempt['answers'][0]['answer_text'] = 'Forest';
+        $this->postJson("/api/quizzes/$id/attempts", $attempt)->assertConflict();
+        $this->assertDatabaseCount('quiz_attempts', 1);
     }
 
     public function test_quiz_list_search_sort_and_pagination_are_scoped_to_owner(): void

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Models\Quiz;
 use App\Services\RankedQuizPlay;
 use Illuminate\Http\JsonResponse;
@@ -23,11 +24,9 @@ class RankedQuizPlayController extends Controller
         return response()->json($play->startQuestion($request->user(), $id));
     }
 
-    public function answer(Request $request, int $id, int $questionId, RankedQuizPlay $play): JsonResponse
+    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId, RankedQuizPlay $play): JsonResponse
     {
-        $data = $request->validate(['option_id' => ['present', 'nullable', 'integer', 'min:1']]);
-
-        return response()->json($play->answer($request->user(), $id, $questionId, $data['option_id'] === null ? null : (int) $data['option_id']));
+        return response()->json($play->answer($request->user(), $id, $questionId, $request->validated()));
     }
 
     public function leaderboard(Request $request, int $id): JsonResponse

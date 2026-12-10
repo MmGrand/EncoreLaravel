@@ -114,6 +114,39 @@ afterEach(() => {
 })
 
 describe('quiz player', () => {
+  it('submits the text form after Play and reveals the song only in the result', async () => {
+    const question = { ...quiz.questions[0], options: [], answer_mode: 'text' }
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: { ...quiz, questions: [question] } } })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { correct_artist: 'Depeche Mode', is_correct: true } })
+      .mockResolvedValueOnce({ data: {
+        score: 1, total: 1, is_saved: true, details: [{
+          question_id: 11, answer_text: 'Депеш Мод', correct_artist: 'Depeche Mode',
+          song_title: 'Enjoy the Silence', is_correct: true,
+        }],
+      } })
+    await mount()
+    const input = container.querySelector<HTMLInputElement>('form input')!
+    expect(input.disabled).toBe(true)
+    expect(container.querySelector('input[type="radio"]')).toBeNull()
+    await startAudio()
+    expect(input.disabled).toBe(false)
+    expect(button('Ответить').disabled).toBe(true)
+    input.value = ' Депеш Мод '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    input.form!.requestSubmit(button('Ответить'))
+    await vi.waitFor(() => expect(container.textContent).toContain('Исполнитель: Depeche Mode'))
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { answer_text: 'Депеш Мод' })
+    expect(container.textContent).toContain('Верно!')
+    expect(container.textContent).not.toContain('Enjoy the Silence')
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Песня: Enjoy the Silence'))
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
+      answers: [{ question_id: 11, answer_text: 'Депеш Мод' }], idempotency_key: expect.any(String),
+    })
+  })
+
   it('switches to training after a ranked result', async () => {
     vi.mocked(api.get).mockImplementation(async (url) => {
       if (url === '/quizzes/9/ranked-play') return { data: { status: 'ready', total: 1, question: quiz.questions[0] } }

@@ -8,12 +8,22 @@ export interface QuizOption {
   is_correct: boolean
 }
 
+export type QuizAnswerMode = 'choice' | 'text'
+
+export interface QuizTextAnswer {
+  artist: string
+  song_title: string
+  alternatives: string[]
+  excluded: string[]
+}
+
 export interface QuizQuestion {
   id?: number
   text: string
   audio_path: string
   audio_duration_ms?: number
   options: QuizOption[]
+  text_answer?: QuizTextAnswer
 }
 
 export interface QuizSummary {
@@ -52,6 +62,7 @@ export interface QuizStatistics {
 }
 
 export interface Quiz extends QuizSummary {
+  answer_mode?: QuizAnswerMode
   updated_at?: string
   questions_locked?: boolean
   questions: QuizQuestion[]
@@ -70,6 +81,7 @@ export interface QuizPlayQuestion {
   audio_duration_ms: number
   position: number
   options: QuizPlayOption[]
+  answer_mode?: QuizAnswerMode
 }
 
 export interface QuizForPlay extends Omit<QuizSummary, 'creator_name' | 'creator_profile_id'> {
@@ -78,9 +90,7 @@ export interface QuizForPlay extends Omit<QuizSummary, 'creator_name' | 'creator
   questions: QuizPlayQuestion[]
 }
 
-export interface RankedAnswer extends QuizAttemptDetail {
-  duration_ms: number
-}
+export type RankedAnswer = QuizAttemptDetail & { duration_ms: number }
 
 export interface RankedResult extends QuizAttemptResult {
   duration_ms: number
@@ -99,17 +109,18 @@ export interface LeaderboardPage {
   meta: { quiz_title: string; current_page: number; last_page: number; total: number }
 }
 
-export interface QuizAttemptAnswer {
-  question_id: number
-  option_id: number | null
-}
+export type QuizAttemptAnswer = { question_id: number } &
+  ({ option_id: number | null } | { answer_text: string | null })
 
-export interface QuizAttemptDetail {
-  question_id: number
-  correct_option_id: number
-  chosen_option_id: number | null
+export interface QuizTextFeedback {
+  correct_artist: string
   is_correct: boolean
 }
+
+export type QuizAttemptDetail = { question_id: number; is_correct: boolean } & (
+  | { correct_option_id: number; chosen_option_id: number | null }
+  | (QuizTextFeedback & { answer_text: string | null; song_title?: string })
+)
 
 export interface QuizAttemptResult {
   score: number
@@ -157,6 +168,7 @@ export interface MyQuizAttemptPage {
 export interface QuizInput {
   title: string
   description: string | null
+  answer_mode: QuizAnswerMode
   questions: QuizQuestion[]
 }
 
@@ -203,8 +215,9 @@ export const useQuizStore = defineStore('quiz', () => {
     return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions`)).data
   }
 
-  async function answerRankedQuestion(id: number, questionId: number, optionId: number): Promise<RankedPlayState> {
-    return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions/${questionId}/answer`, { option_id: optionId })).data
+  async function answerRankedQuestion(id: number, questionId: number, answer: number | string): Promise<RankedPlayState> {
+    const payload = typeof answer === 'string' ? { answer_text: answer } : { option_id: answer }
+    return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions/${questionId}/answer`, payload)).data
   }
 
   async function loadLeaderboard(id: number, page: number): Promise<LeaderboardPage> {
@@ -234,6 +247,13 @@ export const useQuizStore = defineStore('quiz', () => {
       `/quizzes/${id}/questions/${questionId}/answer`, { option_id: optionId },
     )
     return response.data.correct_option_id
+  }
+
+  async function checkTextAnswer(id: number, questionId: number, answer: string | null): Promise<QuizTextFeedback> {
+    const response = await api.post<QuizTextFeedback>(
+      `/quizzes/${id}/questions/${questionId}/answer`, { answer_text: answer },
+    )
+    return response.data
   }
 
   async function save(input: QuizInput, id?: number): Promise<Quiz> {
@@ -267,6 +287,7 @@ export const useQuizStore = defineStore('quiz', () => {
     loadAttempts,
     loadMyAttempts,
     checkAnswer,
+    checkTextAnswer,
     save,
     remove,
   }

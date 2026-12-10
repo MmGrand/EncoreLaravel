@@ -13,6 +13,7 @@ class QuizResource extends JsonResource
             'id' => $this->id,
             'title' => $this->title,
             'description' => $this->description,
+            'answer_mode' => $this->answer_mode,
             'is_published' => $this->is_published,
             'questions_locked' => $this->questions_locked_at !== null,
             'creator_name' => $this->whenLoaded('user', fn () => $this->user->name),
@@ -25,6 +26,7 @@ class QuizResource extends JsonResource
                 'audio_path' => $question->audio_path,
                 'audio_duration_ms' => $question->audio_duration_ms,
                 'position' => $question->position,
+                ...($question->text_answer === null ? [] : ['text_answer' => $question->text_answer]),
                 'options' => $question->options->map(fn ($option) => [
                     'id' => $option->id,
                     'text' => $option->text,

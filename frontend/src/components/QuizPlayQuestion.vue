@@ -1,8 +1,9 @@
 <script setup lang="ts">
+import { computed, ref, watch } from 'vue'
 import AudioPlayer from './AudioPlayer.vue'
-import type { QuizPlayQuestion } from '../stores/quiz'
+import type { QuizPlayQuestion, QuizTextFeedback } from '../stores/quiz'
 
-defineProps<{
+const props = defineProps<{
   title: string
   question: QuizPlayQuestion
   index: number
@@ -12,11 +13,24 @@ defineProps<{
   answered: boolean
   selectedOptionId: number | null | undefined
   correctOptionId: number | null
+  submittedText?: string | null
+  textFeedback?: QuizTextFeedback | null
   canAnswer: boolean
   ranked: boolean
   beforePlay?: () => Promise<void>
 }>()
-const emit = defineEmits<{ started: []; answer: [optionId: number] }>()
+const emit = defineEmits<{ started: []; answer: [value: number | string] }>()
+const text = ref('')
+const textMode = computed(() => props.question.answer_mode === 'text')
+const timedOut = computed(() => props.answered &&
+  (textMode.value ? props.submittedText === null : props.selectedOptionId === null))
+
+watch(() => props.question.id, () => { text.value = '' })
+
+function submitText(): void {
+  const value = text.value.trim()
+  if (props.canAnswer && value) emit('answer', value)
+}
 </script>
 
 <template>
@@ -40,9 +54,9 @@ const emit = defineEmits<{ started: []; answer: [optionId: number] }>()
     <div class="play-timer" :class="{ 'play-timer-low': remainingMs <= 5000 && !answered }">
       <div class="play-timer-line">
         <span class="play-eyebrow">
-          {{ answered && selectedOptionId === null ? 'ВРЕМЯ ВЫШЛО' : answered ? 'ОТВЕТ ПРИНЯТ' : timerStarted ? 'ВРЕМЯ НА ОТВЕТ' : 'НАЖМИТЕ PLAY ДЛЯ СТАРТА' }}
+          {{ timedOut ? 'ВРЕМЯ ВЫШЛО' : answered ? 'ОТВЕТ ПРИНЯТ' : timerStarted ? 'ВРЕМЯ НА ОТВЕТ' : 'НАЖМИТЕ PLAY ДЛЯ СТАРТА' }}
         </span>
-        <strong role="timer" aria-live="off">{{ answered && selectedOptionId === null ? 0 : answered ? '✓' : Math.ceil(remainingMs / 1000) }}</strong>
+        <strong role="timer" aria-live="off">{{ timedOut ? 0 : answered ? '✓' : Math.ceil(remainingMs / 1000) }}</strong>
       </div>
       <div class="play-timer-track" role="progressbar" aria-label="Оставшееся время на ответ"
         :aria-valuemin="0" :aria-valuemax="20" :aria-valuenow="answered ? 0 : Math.ceil(remainingMs / 1000)">
@@ -61,8 +75,24 @@ const emit = defineEmits<{ started: []; answer: [optionId: number] }>()
 
     <p v-if="ranked && !timerStarted && !answered" class="muted text-sm">Таймер запустится при нажатии Play и будет включать загрузку аудио. После начала вопросы квиза нельзя изменить.</p>
     <p v-else-if="ranked && timerStarted && !answered" class="muted text-sm">Таймер запущен и включает загрузку аудио.</p>
-    <p v-else-if="!timerStarted && !answered" class="muted text-sm">Включите аудио, чтобы выбрать ответ.</p>
-    <fieldset class="play-options" :class="{ 'play-options-answered': answered }">
+    <p v-else-if="!timerStarted && !answered" class="muted text-sm">{{ textMode ? 'Включите аудио, чтобы ввести ответ.' : 'Включите аудио, чтобы выбрать ответ.' }}</p>
+    <template v-if="textMode">
+      <form v-if="!answered" class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" @submit.prevent="submitText">
+        <label class="field">Исполнитель
+          <input v-model="text" class="input" type="text" maxlength="255" autocomplete="off"
+            :disabled="!canAnswer" />
+        </label>
+        <button type="submit" class="button button-primary" :disabled="!canAnswer || !text.trim()">Ответить</button>
+      </form>
+      <div v-if="textFeedback" class="grid gap-1" role="status">
+        <p v-if="submittedText !== null && submittedText !== undefined">Ваш ответ: {{ submittedText }}</p>
+        <p :class="textFeedback.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
+          {{ textFeedback.is_correct ? 'Верно!' : timedOut ? 'Ответ не отправлен.' : 'Ответ не засчитан.' }}
+        </p>
+        <p class="play-correct-answer">Исполнитель: {{ textFeedback.correct_artist }}</p>
+      </div>
+    </template>
+    <fieldset v-else class="play-options" :class="{ 'play-options-answered': answered }">
       <legend class="play-eyebrow">ВЫБЕРИТЕ ОТВЕТ</legend>
       <label v-for="(option, optionIndex) in question.options" :key="option.id" class="play-option"
         :class="{

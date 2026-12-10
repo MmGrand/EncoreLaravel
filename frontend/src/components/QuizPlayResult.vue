@@ -34,12 +34,22 @@ function optionText(questionId: number, optionId: number): string {
     <ol class="play-review-list">
       <li v-for="detail in result.details" :key="detail.question_id" class="play-review-card">
         <h3>{{ questions.find(question => question.id === detail.question_id)?.text ?? 'Вопрос недоступен' }}</h3>
-        <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
-          {{ detail.chosen_option_id === null ? 'Время вышло — ответ не выбран.' : `Ваш ответ: ${optionText(detail.question_id, detail.chosen_option_id)}` }}
-        </p>
-        <p v-if="!detail.is_correct" class="play-correct-answer">
-          Правильный ответ: {{ optionText(detail.question_id, detail.correct_option_id) }}
-        </p>
+        <template v-if="'answer_text' in detail">
+          <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
+            {{ detail.answer_text === null ? 'Время вышло — ответ не отправлен.' : `Ваш ответ: ${detail.answer_text}` }}
+            <span v-if="detail.answer_text !== null" class="sr-only">{{ detail.is_correct ? 'Засчитан.' : 'Не засчитан.' }}</span>
+          </p>
+          <p class="play-correct-answer">Исполнитель: {{ detail.correct_artist }}</p>
+          <p v-if="detail.song_title" class="play-correct-answer">Песня: {{ detail.song_title }}</p>
+        </template>
+        <template v-else>
+          <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
+            {{ detail.chosen_option_id === null ? 'Время вышло — ответ не выбран.' : `Ваш ответ: ${optionText(detail.question_id, detail.chosen_option_id)}` }}
+          </p>
+          <p v-if="!detail.is_correct" class="play-correct-answer">
+            Правильный ответ: {{ optionText(detail.question_id, detail.correct_option_id) }}
+          </p>
+        </template>
         <p v-if="'duration_ms' in detail">Время: {{ (detail.duration_ms / 1000).toFixed(3) }} с</p>
       </li>
     </ol>
