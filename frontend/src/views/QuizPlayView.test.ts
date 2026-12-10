@@ -3,17 +3,18 @@ import { createApp, nextTick, type App } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { api } from '../lib/api'
+import { api, initializeCsrf } from '../lib/api'
 import QuizPlayView from './QuizPlayView.vue'
 
 vi.mock('../lib/api', () => ({
   api: { get: vi.fn(), post: vi.fn() },
+  initializeCsrf: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('../components/AudioPlayer.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      props: ['savedPath', 'beforePlay'],
+      props: ['savedPath', 'beforePlay', 'loadPlaybackUrl'],
       emits: ['started'],
       setup(props, { emit }) {
         return () => h('button', {
@@ -21,6 +22,7 @@ vi.mock('../components/AudioPlayer.vue', async () => {
           'data-audio-path': props.savedPath,
           onClick: async () => {
             if (props.beforePlay) await props.beforePlay()
+            if (props.loadPlaybackUrl) await props.loadPlaybackUrl()
             emit('started')
           },
         }, 'Воспроизвести трек')
@@ -76,19 +78,20 @@ async function startAudio(): Promise<void> {
   await nextTick()
 }
 
-async function mount(waitForLoaded = true): Promise<void> {
+async function mount(waitForLoaded = true, guest = false): Promise<void> {
   const router = createRouter({
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
       { path: '/catalog', name: 'quiz-catalog', component: { template: '<div />' } },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
+      { path: '/quizzes/:id/guest', name: 'quiz-guest-play', component: QuizPlayView, props: { guest: true } },
       { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
       { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
       { path: '/my-attempts', name: 'my-attempts', component: { template: '<div />' } },
     ],
   })
-  await router.push('/quizzes/9/play')
+  await router.push(guest ? '/quizzes/9/guest' : '/quizzes/9/play')
   await router.isReady()
   container = document.createElement('div')
   document.body.appendChild(container)
@@ -114,6 +117,35 @@ afterEach(() => {
 })
 
 describe('quiz player', () => {
+  it('plays a guest quiz, shows an unsaved result, and can restart', async () => {
+    const { audio_path: _audioPath, ...question } = quiz.questions[0]!
+    vi.mocked(api.get)
+      .mockResolvedValue({ data: { data: { ...quiz, is_published: true, publication_mode: 'guest', questions: [question] } } })
+      .mockResolvedValueOnce({ data: { data: { ...quiz, questions: [question] } } })
+      .mockResolvedValueOnce({ data: { playback_url: 'https://storage.example/guest' } })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { correct_option_id: 101 } })
+      .mockResolvedValueOnce({ data: { score: 1, total: 1, details: [], is_saved: false } })
+    await mount(true, true)
+    expect(api.get).toHaveBeenCalledWith('/quizzes/9/guest-play')
+
+    await startAudio()
+    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(false))
+    expect(api.get).toHaveBeenCalledWith('/quizzes/9/guest-play/questions/11/audio')
+    await selectOption(0)
+    await vi.waitFor(() => expect(button('Посмотреть результат')).toBeTruthy())
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Результат этого прохождения не сохранён.'))
+    expect(initializeCsrf).toHaveBeenCalledTimes(1)
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/guest-play/questions/11/answer', { option_id: 101 })
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/guest-play/result', { answers: [{ question_id: 11, option_id: 101 }] })
+    expect(container.textContent).not.toContain('Мои прохождения')
+
+    button('Пройти ещё раз').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Первый вопрос'))
+    expect(container.textContent).not.toContain('Результат этого прохождения не сохранён.')
+  })
+
   it('submits the text form after Play and reveals the song only in the result', async () => {
     const question = { ...quiz.questions[0], options: [], answer_mode: 'text' }
     vi.mocked(api.get).mockResolvedValueOnce({ data: { data: { ...quiz, questions: [question] } } })

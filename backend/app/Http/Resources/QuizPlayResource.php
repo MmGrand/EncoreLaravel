@@ -19,17 +19,18 @@ class QuizPlayResource extends JsonResource
             'description' => $this->description,
             'is_published' => $this->is_published,
             'is_owner' => $this->user_id === $request->user()?->id,
+            'publication_mode' => $this->publication_mode ?? ($this->is_published ? 'ranked' : null),
             'ranked' => $ranked,
-            'questions' => $ranked ? [] : $this->whenLoaded('questions', fn () => $this->questions->map(self::question(...))),
+            'questions' => $ranked ? [] : $this->whenLoaded('questions', fn () => $this->questions->map(fn (Question $question) => self::question($question))),
         ];
     }
 
-    public static function question(Question $question): array
+    public static function question(Question $question, bool $includeAudioPath = true): array
     {
         return [
             'id' => $question->id,
             'text' => $question->text,
-            'audio_path' => $question->audio_path,
+            ...($includeAudioPath ? ['audio_path' => $question->audio_path] : []),
             'audio_duration_ms' => $question->audio_duration_ms,
             'position' => $question->position,
             ...($question->text_answer === null ? [] : ['answer_mode' => 'text']),

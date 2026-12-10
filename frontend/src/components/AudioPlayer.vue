@@ -4,7 +4,7 @@ import VolumeControl from './VolumeControl.vue'
 import { api } from '../lib/api'
 import { useSoundStore } from '../stores/sound'
 
-const props = defineProps<{ savedPath: string; audio: Blob | null; beforePlay?: () => Promise<void> }>()
+const props = defineProps<{ savedPath: string; audio: Blob | null; beforePlay?: () => Promise<void>; loadPlaybackUrl?: () => Promise<string> }>()
 const emit = defineEmits<{
   started: []
 }>()
@@ -59,9 +59,11 @@ async function toggle(): Promise<void> {
         objectUrl = URL.createObjectURL(props.audio)
         player.src = objectUrl
       } else {
-        const response = await api.post<{ playback_url: string }>('/audio/playback-url', { object_key: props.savedPath })
+        const url = props.loadPlaybackUrl
+          ? await props.loadPlaybackUrl()
+          : (await api.post<{ playback_url: string }>('/audio/playback-url', { object_key: props.savedPath })).data.playback_url
         if (request !== generation) return
-        player.src = response.data.playback_url
+        player.src = url
       }
     }
     await player.play()

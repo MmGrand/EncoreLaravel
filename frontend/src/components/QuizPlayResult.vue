@@ -8,6 +8,8 @@ const props = defineProps<{
   questions: QuizPlayQuestion[]
   result: QuizAttemptResult | RankedResult
   ranked: boolean
+  guest?: boolean
+  unsaved?: boolean
 }>()
 defineEmits<{ practice: [] }>()
 const route = useRoute()
@@ -27,6 +29,8 @@ function optionText(questionId: number, optionId: number): string {
     <p role="status" class="notice" :class="{ 'notice-success': result.is_saved }">
       {{ ranked
         ? 'Результат сохранён в турнирной таблице.'
+        : guest || unsaved
+          ? 'Результат этого прохождения не сохранён.'
         : result.is_saved
           ? 'В историю сохранён ваш первый результат по этому квизу.'
           : 'Это прохождение не изменило историю: в ней сохранён результат вашего первого прохождения.' }}
@@ -54,10 +58,13 @@ function optionText(questionId: number, optionId: number): string {
       </li>
     </ol>
     <div class="editor-actions">
-      <RouterLink :to="{ name: isOwner ? 'quizzes' : 'quiz-catalog', query: route.query }" class="button button-primary">К списку квизов</RouterLink>
-      <RouterLink v-if="isOwner" :to="{ name: 'quiz-attempts', params: { id: quizId }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
-      <RouterLink v-else :to="{ name: 'my-attempts' }" class="button button-secondary">Мои прохождения</RouterLink>
-      <button v-if="ranked" type="button" class="button button-secondary" @click="$emit('practice')">Пройти ещё раз</button>
+      <template v-if="!guest">
+        <RouterLink :to="{ name: isOwner ? 'quizzes' : 'quiz-catalog', query: route.query }" class="button button-primary">К списку квизов</RouterLink>
+        <RouterLink v-if="isOwner" :to="{ name: 'quiz-attempts', params: { id: quizId }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
+        <RouterLink v-else :to="{ name: 'my-attempts' }" class="button button-secondary">Мои прохождения</RouterLink>
+      </template>
+      <button v-if="ranked || guest" type="button" :class="['button', guest ? 'button-primary' : 'button-secondary']"
+        @click="$emit('practice')">Пройти ещё раз</button>
     </div>
   </div>
 </template>

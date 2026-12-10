@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
-defineProps<{ label: string; compact?: boolean }>()
+defineProps<{ label: string; compact?: boolean; describedBy?: string }>()
 const details = ref<HTMLDetailsElement | null>(null)
 const trigger = ref<HTMLElement | null>(null)
 
@@ -25,7 +25,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', onPointerDown)
 
 <template>
   <details ref="details" class="group relative" @keydown.esc.stop="close()" @focusout="closeWhenOutside($event.relatedTarget)">
-    <summary ref="trigger" :aria-label="label"
+    <summary ref="trigger" :aria-label="label" :aria-describedby="describedBy"
       class="cursor-pointer list-none [&::-webkit-details-marker]:hidden"
       :class="compact ? 'flex min-h-10 items-center gap-2 rounded-xl border border-[var(--border)] px-3 text-sm font-semibold text-[var(--muted)] hover:bg-[var(--surface-raised)] hover:text-[var(--text)]' : 'input flex items-center justify-between gap-3'">
       <slot name="trigger" />

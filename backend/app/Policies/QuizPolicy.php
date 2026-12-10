@@ -14,7 +14,8 @@ class QuizPolicy
 
     public function play(User $user, Quiz $quiz): bool
     {
-        return $this->view($user, $quiz) || $quiz->is_published;
+        return $this->view($user, $quiz)
+            || ($quiz->is_published && $quiz->publication_mode !== Quiz::PUBLICATION_GUEST);
     }
 
     public function update(User $user, Quiz $quiz): bool

@@ -1,12 +1,12 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import DisclosureDropdown from '../components/DisclosureDropdown.vue'
 import OptionDropdown from '../components/OptionDropdown.vue'
 import { useConfirm } from '../lib/confirm'
-import { useQuizStore, type QuizListPage, type QuizSort, type QuizSummary } from '../stores/quiz'
+import { useQuizStore, type QuizListPage, type QuizPublicationMode, type QuizSort, type QuizSummary } from '../stores/quiz'
 
 const store = useQuizStore()
 const route = useRoute()
@@ -14,6 +14,12 @@ const router = useRouter()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
 const publishing = ref<number | null>(null)
+const choosingPublication = ref<number | null>(null)
+const publicationMode = ref<QuizPublicationMode>('ranked')
+const publicationOptions: { value: QuizPublicationMode; label: string }[] = [
+  { value: 'ranked', label: 'Рейтинговый' },
+  { value: 'guest', label: 'Гостевой' },
+]
 const actionFeedback = ref<{ quizId: number; message: string } | null>(null)
 const actionClass = 'block w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[var(--surface-input)] focus-visible:bg-[var(--surface-input)]'
 const error = ref('')
@@ -102,14 +108,29 @@ async function remove(id: number): Promise<void> {
   }
 }
 
-async function setPublication(quiz: QuizSummary, published: boolean): Promise<void> {
+async function choosePublication(quiz: QuizSummary): Promise<void> {
+  if (quiz.is_published || quiz.publication_mode) {
+    await setPublication(quiz, !quiz.is_published)
+    return
+  }
+
+  choosingPublication.value = quiz.id
+  publicationMode.value = 'ranked'
+  await nextTick()
+  document.getElementById(`publication-mode-${quiz.id}`)?.querySelector('summary')?.focus()
+}
+
+async function setPublication(quiz: QuizSummary, published: boolean, mode?: QuizPublicationMode): Promise<void> {
   publishing.value = quiz.id
   error.value = ''
   actionFeedback.value = null
   try {
-    const updated = await store.setPublication(quiz.id, published)
+    const updated = mode
+      ? await store.setPublication(quiz.id, published, mode)
+      : await store.setPublication(quiz.id, published)
     const index = store.quizzes.findIndex((item) => item.id === quiz.id)
     if (index >= 0) store.quizzes[index] = updated
+    choosingPublication.value = null
     actionFeedback.value = { quizId: quiz.id, message: updated.is_published ? 'Квиз опубликован.' : 'Квиз снят с публикации.' }
   } catch {
     error.value = published
@@ -120,14 +141,15 @@ async function setPublication(quiz: QuizSummary, published: boolean): Promise<vo
   }
 }
 
-async function copyShareLink(id: number): Promise<void> {
+async function copyShareLink(quiz: QuizSummary): Promise<void> {
   try {
     if (!navigator.clipboard) throw new Error('Буфер обмена недоступен.')
-    const path = router.resolve({ name: 'quiz-play', params: { id } }).href
+    const name = quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play'
+    const path = router.resolve({ name, params: { id: quiz.id } }).href
     await navigator.clipboard.writeText(new URL(path, window.location.origin).toString())
-    actionFeedback.value = { quizId: id, message: 'Ссылка скопирована.' }
+    actionFeedback.value = { quizId: quiz.id, message: 'Ссылка скопирована.' }
   } catch {
-    actionFeedback.value = { quizId: id, message: 'Не удалось скопировать ссылку.' }
+    actionFeedback.value = { quizId: quiz.id, message: 'Не удалось скопировать ссылку.' }
   }
 }
 </script>
@@ -166,12 +188,13 @@ async function copyShareLink(id: number): Promise<void> {
     <ul v-else-if="result?.data.length" class="quiz-grid">
       <li v-for="quiz in store.quizzes" :key="quiz.id" class="panel quiz-card">
         <div>
-          <p class="eyebrow">Квиз</p>
+          <p class="eyebrow">{{ quiz.publication_mode === 'guest' ? 'Гостевой квиз' : 'Квиз' }}</p>
           <h2 class="section-title mt-3">{{ quiz.title }}</h2>
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
         </div>
         <div class="quiz-card-actions justify-between">
-          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="button button-primary">Пройти</RouterLink>
+          <RouterLink :to="{ name: quiz.is_published && quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play', params: { id: quiz.id }, query: route.query }"
+            class="button button-primary">Пройти</RouterLink>
           <DisclosureDropdown compact :label="`Действия для квиза «${quiz.title}»`">
             <template #trigger>Действия</template>
             <template #default="{ close }">
@@ -179,14 +202,14 @@ async function copyShareLink(id: number): Promise<void> {
                 :class="actionClass" @click="close(false)">Редактировать</RouterLink>
               <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }"
                 :class="actionClass" @click="close(false)">История</RouterLink>
-              <RouterLink :to="{ name: 'quiz-leaderboard', params: { id: quiz.id }, query: route.query }"
+              <RouterLink v-if="quiz.publication_mode !== 'guest'" :to="{ name: 'quiz-leaderboard', params: { id: quiz.id }, query: route.query }"
                 :class="actionClass" @click="close(false)">Турнирная таблица</RouterLink>
               <hr class="my-0.5 border-[var(--border)]">
               <button type="button" :class="actionClass" :disabled="publishing === quiz.id"
-                @click="close(); setPublication(quiz, !quiz.is_published)">
+                @click="close(); choosePublication(quiz)">
                 {{ publishing === quiz.id ? 'Сохранение…' : quiz.is_published ? 'Снять с публикации' : 'Опубликовать' }}
               </button>
-              <button v-if="quiz.is_published" type="button" :class="actionClass" @click="close(); copyShareLink(quiz.id)">
+              <button v-if="quiz.is_published" type="button" :class="actionClass" @click="close(); copyShareLink(quiz)">
                 Скопировать ссылку
               </button>
               <hr class="my-0.5 border-[var(--border)]">
@@ -199,6 +222,21 @@ async function copyShareLink(id: number): Promise<void> {
             {{ actionFeedback.message }}
           </p>
         </div>
+        <form v-if="choosingPublication === quiz.id" class="grid gap-3" @submit.prevent="setPublication(quiz, true, publicationMode)">
+          <OptionDropdown :id="`publication-mode-${quiz.id}`" label="Режим публикации" :value="publicationMode"
+            :options="publicationOptions" :disabled="publishing !== null" :described-by="`publication-help-${quiz.id}`"
+            @select="publicationMode = $event" />
+          <p :id="`publication-help-${quiz.id}`" class="muted text-sm">
+            {{ publicationMode === 'guest'
+              ? 'Друзья смогут сыграть без аккаунта. Результаты не сохраняются.'
+              : 'Игрокам нужен аккаунт. Первое прохождение учитывается в рейтинге.' }}
+            После публикации режим изменить нельзя.
+          </p>
+          <div class="editor-actions">
+            <button type="submit" class="button button-primary" :disabled="publishing !== null">Опубликовать квиз</button>
+            <button type="button" class="button button-secondary" :disabled="publishing !== null" @click="choosingPublication = null">Отмена</button>
+          </div>
+        </form>
       </li>
     </ul>
     <nav v-if="!loading && !error && result && result.meta.last_page > 1" aria-label="Страницы квизов" class="editor-actions">

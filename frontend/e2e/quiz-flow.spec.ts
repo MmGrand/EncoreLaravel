@@ -33,7 +33,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
 
   await expect(page.getByRole('heading', { name: 'Угадайте музыку на слух' })).toBeVisible()
-  await expect(page.getByText('Для игры и создания квизов нужен аккаунт.')).toHaveCount(0)
+  await expect(page.getByText('Для каталога и создания квизов нужен аккаунт.', { exact: false })).toHaveCount(0)
   await page.getByRole('link', { name: 'Создать квиз' }).click()
   await expect(page).toHaveURL(/\/quizzes\/new$/)
   await page.getByRole('button', { name: 'Редактировать' }).click()
@@ -71,6 +71,8 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
   await quizCard.getByText('Действия', { exact: true }).click()
   await quizCard.getByRole('button', { name: 'Опубликовать' }).click()
+  await expect(quizCard.locator('summary[aria-label="Режим публикации Рейтинговый"]')).toBeVisible()
+  await quizCard.getByRole('button', { name: 'Опубликовать квиз' }).click()
   await expect(quizCard.getByRole('status')).toHaveText('Квиз опубликован.')
   await quizCard.getByText('Действия', { exact: true }).click()
   await expect(quizCard.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible()
@@ -234,4 +236,62 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
 
   const deletedAudio = await page.request.get(playbackPayload.playback_url)
   expect(deletedAudio.status()).toBe(404)
+})
+
+test('plays a published guest quiz without an account or a saved attempt', async ({ page, browser }) => {
+  const suffix = randomUUID()
+  const quizTitle = `Гостевой квиз ${suffix}`
+
+  await page.goto('/register')
+  await page.getByLabel('Имя').fill('Guest quiz author')
+  await page.getByLabel('Электронная почта').fill(`e2e-guest-${suffix}@example.test`)
+  await page.locator('input[name="password"]').fill('local-e2e-password-123')
+  await page.getByLabel('Повторите пароль').fill('local-e2e-password-123')
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
+  await page.getByRole('link', { name: 'Создать квиз' }).click()
+  await page.getByRole('button', { name: 'Редактировать' }).click()
+  await page.getByLabel('Текст вопроса').fill('Кто исполняет этот фрагмент?')
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'e2e-guest-tone.wav',
+    mimeType: 'audio/wav',
+    buffer: wavFixture(20),
+  })
+  await page.getByRole('button', { name: 'Применить фрагмент' }).click({ timeout: 20_000 })
+  await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')
+  await page.getByRole('textbox', { name: 'Вариант 2' }).fill('Другой ответ')
+  await page.getByRole('button', { name: 'К вопросам' }).first().click()
+  await page.getByLabel('Название').fill(quizTitle)
+  await page.getByRole('button', { name: 'Сохранить квиз' }).click()
+  await expect(page.getByText('Квиз сохранён.', { exact: true })).toBeVisible()
+
+  await page.getByRole('navigation', { name: 'Основная навигация' }).getByRole('link', { name: 'Мои квизы', exact: true }).click()
+  const card = page.locator('.quiz-card').filter({ hasText: quizTitle })
+  await card.getByText('Действия', { exact: true }).click()
+  await card.getByRole('button', { name: 'Опубликовать' }).click()
+  const rankedMode = card.locator('summary[aria-label="Режим публикации Рейтинговый"]')
+  await expect(rankedMode).toBeFocused()
+  await rankedMode.press('Enter')
+  await card.getByRole('button', { name: 'Гостевой', exact: true }).press('Enter')
+  await expect(card.locator('summary[aria-label="Режим публикации Гостевой"]')).toBeFocused()
+  await card.getByRole('button', { name: 'Опубликовать квиз' }).click()
+  await expect(card.getByRole('status')).toHaveText('Квиз опубликован.')
+  const link = card.getByRole('link', { name: 'Пройти' })
+  await expect(link).toHaveAttribute('href', /^\/quizzes\/\d+\/guest$/)
+  const guestUrl = new URL((await link.getAttribute('href'))!, page.url()).toString()
+
+  const guestContext = await browser.newContext()
+  try {
+    const guest = await guestContext.newPage()
+    await guest.goto(guestUrl)
+    await expect(guest).toHaveURL(guestUrl)
+    await guest.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+    await expect.poll(() => guest.locator('audio').evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(0)
+    await guest.getByText('Тестовый тон', { exact: true }).click()
+    await guest.getByRole('button', { name: 'Посмотреть результат' }).click()
+    await expect(guest.getByRole('heading', { name: 'Правильных ответов: 1 из 1' })).toBeVisible()
+    await expect(guest.getByText('Результат этого прохождения не сохранён.')).toBeVisible()
+    await expect(guest).toHaveURL(guestUrl)
+  } finally {
+    await guestContext.close()
+  }
 })

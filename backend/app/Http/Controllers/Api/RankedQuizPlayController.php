@@ -33,7 +33,7 @@ class RankedQuizPlayController extends Controller
     {
         $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
         $quiz = Quiz::query()->findOrFail($id);
-        abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
+        abort_unless($quiz->publication_mode !== Quiz::PUBLICATION_GUEST && Gate::forUser($request->user())->allows('play', $quiz), 404);
         $ranked = DB::table('quiz_attempts')
             ->where('quiz_id', $quiz->id)
             ->whereNotNull('duration_ms')
