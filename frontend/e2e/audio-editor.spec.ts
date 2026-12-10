@@ -57,3 +57,47 @@ test('shows an error and does not prepare a damaged audio file', async ({ page }
   await expect(page.getByTestId('prepared')).toBeEmpty()
   await expect(page.getByRole('button', { name: 'Применить фрагмент' })).toHaveCount(0)
 })
+
+test('previews the moving selection with Space on a narrow screen', async ({ page }) => {
+  const supportsWebAudio = await page.evaluate(() => typeof AudioContext === 'function')
+  test.skip(!supportsWebAudio, 'This Playwright browser build does not expose the Web Audio API.')
+
+  await page.setViewportSize({ width: 360, height: 760 })
+  const file = page.locator('input[type="file"]')
+  await file.setInputFiles({ name: 'exact.wav', mimeType: 'audio/wav', buffer: wavFixture(20) })
+  const start = page.getByRole('textbox', { name: 'Начало фрагмента, минуты и секунды' })
+  const end = page.getByLabel('Конец фрагмента, минуты и секунды')
+  await expect(start).toHaveValue('00:00.0')
+  await expect(end).toHaveText('00:20.0')
+
+  await file.setInputFiles({ name: 'longer.wav', mimeType: 'audio/wav', buffer: wavFixture(60) })
+  await page.getByRole('button', { name: 'Продолжить' }).click()
+  await expect(start).toHaveValue('00:00.0')
+  const wave = page.locator('.waveform')
+  const region = wave.locator('[part~="region"]')
+  await expect(region).toBeVisible()
+  await page.locator('h3').click()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
+
+  const box = (await wave.boundingBox())!
+  const y = box.y + box.height / 2
+  await page.mouse.move(box.x + box.width / 6, y)
+  await page.mouse.down()
+  await page.mouse.move(box.x + box.width / 3, y, { steps: 5 })
+  await expect(start).toHaveValue(/^00:(0[8-9]|1[01])\./)
+  await expect(page.getByText(/^Позиция 00:(0[8-9]|1[0-5])\./)).toBeVisible()
+  await page.mouse.move(box.x + box.width - 1, y, { steps: 5 })
+  await page.mouse.up()
+  await expect(start).toHaveValue('00:40.0')
+  await expect(end).toHaveText('01:00.0')
+  await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
+  await page.keyboard.press('Space')
+  await expect(page.getByRole('button', { name: 'Прослушать фрагмент' })).toBeVisible()
+
+  await page.mouse.click(box.x + box.width * 5 / 6, y)
+  await expect(page.getByText(/^Позиция 00:(49|50)\./)).toBeVisible()
+  await page.mouse.click(box.x + box.width / 6, y)
+  await expect(page.getByText('Позиция 00:40.0')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360)
+})
