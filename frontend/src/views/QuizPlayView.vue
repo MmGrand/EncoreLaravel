@@ -9,6 +9,7 @@ import { useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFe
 
 const QUESTION_TIME_SECONDS = 20
 
+const props = defineProps<{ guest?: boolean }>()
 const route = useRoute()
 const store = useQuizStore()
 const quiz = ref<QuizForPlay | null>(null)
@@ -24,6 +25,7 @@ const correctOptionId = ref<number | null>(null)
 const textFeedback = ref<QuizTextFeedback | null>(null)
 const remainingTimeMs = ref(QUESTION_TIME_SECONDS * 1000)
 const timerStarted = ref(false)
+const replay = ref(0)
 let loadGeneration = 0
 let questionTimer: ReturnType<typeof setInterval> | null = null
 let timerDeadline = 0
@@ -70,10 +72,10 @@ async function revealAnswer(): Promise<void> {
   revealError.value = ''
   try {
     if (question.answer_mode === 'text') {
-      const feedback = await store.checkTextAnswer(currentQuiz.id, question.id, typeof answer === 'string' ? answer : null)
+      const feedback = await store.checkTextAnswer(currentQuiz.id, question.id, typeof answer === 'string' ? answer : null, props.guest)
       if (generation === loadGeneration && currentQuestion.value?.id === question.id) textFeedback.value = feedback
     } else {
-      const optionId = await store.checkAnswer(currentQuiz.id, question.id, typeof answer === 'number' ? answer : null)
+      const optionId = await store.checkAnswer(currentQuiz.id, question.id, typeof answer === 'number' ? answer : null, props.guest)
       if (generation === loadGeneration && currentQuestion.value?.id === question.id) {
         if (!question.options.some(option => option.id === optionId)) throw new Error('Вариант ответа не найден.')
         correctOptionId.value = optionId
@@ -97,7 +99,7 @@ function resetQuestionTimer(): void {
   revealError.value = ''
 }
 
-watch(() => route.params.id, async (routeId) => {
+watch([() => route.params.id, () => props.guest, replay], async ([routeId, guest]) => {
   const generation = ++loadGeneration
   resetQuestionTimer()
   quiz.value = null
@@ -106,6 +108,7 @@ watch(() => route.params.id, async (routeId) => {
   result.value = null
   error.value = ''
   revealingAnswer.value = false
+  submitting.value = false
 
   const id = Number(routeId)
   if (!Number.isSafeInteger(id) || id < 1) {
@@ -113,10 +116,10 @@ watch(() => route.params.id, async (routeId) => {
     return
   }
 
-  attemptKey = crypto.randomUUID()
+  attemptKey = guest ? '' : crypto.randomUUID()
   loading.value = true
   try {
-    const loaded = await store.loadForPlay(id)
+    const loaded = await store.loadForPlay(id, guest)
     if (generation === loadGeneration) quiz.value = loaded
   } catch {
     if (generation === loadGeneration) error.value = 'Не удалось загрузить квиз для прохождения.'
@@ -126,7 +129,15 @@ watch(() => route.params.id, async (routeId) => {
 }, { immediate: true })
 
 watch([currentIndex, quiz, result], resetQuestionTimer)
-onBeforeUnmount(stopQuestionTimer)
+onBeforeUnmount(() => {
+  loadGeneration++
+  stopQuestionTimer()
+})
+
+function loadGuestAudio(): Promise<string> {
+  if (!quiz.value || !currentQuestion.value) return Promise.reject(new Error('Вопрос недоступен.'))
+  return store.loadGuestAudio(quiz.value.id, currentQuestion.value.id)
+}
 
 function nextQuestion(): void {
   if (!hasAnsweredCurrent.value || !hasFeedback.value || !quiz.value || currentIndex.value >= quiz.value.questions.length - 1) return
@@ -148,21 +159,25 @@ async function submit(): Promise<void> {
   }
 
   stopQuestionTimer()
+  const generation = loadGeneration
   submitting.value = true
   error.value = ''
   try {
-    result.value = await store.submitAttempt(currentQuiz.id, currentQuiz.questions.map((question) => {
+    const submitted = await store.submitAttempt(currentQuiz.id, currentQuiz.questions.map((question) => {
       const answer = answers.value[question.id]
       return question.answer_mode === 'text'
         ? { question_id: question.id, answer_text: typeof answer === 'string' ? answer : null }
         : { question_id: question.id, option_id: typeof answer === 'number' ? answer : null }
-    }), attemptKey)
+    }), attemptKey, props.guest)
+    if (generation === loadGeneration) result.value = submitted
   } catch {
-    error.value = currentQuiz.questions.some(question => question.answer_mode === 'text')
-      ? 'Не удалось отправить ответы. Введённые ответы сохранены в текущем прохождении. Попробуйте ещё раз.'
-      : 'Не удалось отправить ответы. Ваши выборы сохранены — попробуйте ещё раз.'
+    if (generation === loadGeneration) {
+      error.value = currentQuiz.questions.some(question => question.answer_mode === 'text')
+        ? 'Не удалось отправить ответы. Введённые ответы сохранены в текущем прохождении. Попробуйте ещё раз.'
+        : 'Не удалось отправить ответы. Ваши выборы сохранены — попробуйте ещё раз.'
+    }
   } finally {
-    submitting.value = false
+    if (generation === loadGeneration) submitting.value = false
   }
 }
 
@@ -195,16 +210,18 @@ async function startPractice(): Promise<void> {
     <p v-if="loading" role="status" class="panel muted">Загрузка квиза…</p>
     <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
 
-    <RankedQuizPlay v-if="quiz?.ranked" :quiz-id="quiz.id" :title="quiz.title" @practice="startPractice" />
+    <RankedQuizPlay v-if="!guest && quiz?.ranked" :quiz-id="quiz.id" :title="quiz.title" @practice="startPractice" />
     <QuizPlayResult v-else-if="quiz && result" :quiz-id="quiz.id" :is-owner="quiz.is_owner"
-      :questions="quiz.questions" :result="result" :ranked="false" />
+      :questions="quiz.questions" :result="result" :ranked="false" :guest="guest"
+      :unsaved="quiz.publication_mode === 'guest'" @practice="replay++" />
 
     <QuizPlayQuestion v-else-if="quiz && currentQuestion"
       :title="quiz.title" :question="currentQuestion" :index="currentIndex" :total="quiz.questions.length"
       :remaining-ms="remainingTimeMs" :timer-started="timerStarted" :answered="hasAnsweredCurrent"
       :selected-option-id="typeof currentAnswer === 'string' ? undefined : currentAnswer" :correct-option-id="correctOptionId"
       :submitted-text="typeof currentAnswer === 'number' ? undefined : currentAnswer" :text-feedback="textFeedback"
-      :can-answer="canAnswer" :ranked="false" @started="startQuestionTimer" @answer="answerQuestion">
+      :can-answer="canAnswer" :ranked="false" :load-playback-url="guest ? loadGuestAudio : undefined"
+      @started="startQuestionTimer" @answer="answerQuestion">
       <p v-if="revealingAnswer" role="status" class="muted">Загружаем правильный ответ…</p>
       <p v-if="revealError" role="alert" class="notice notice-error">{{ revealError }}</p>
       <button

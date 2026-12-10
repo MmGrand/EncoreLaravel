@@ -118,7 +118,7 @@ class RankedQuizPlay
     private function quiz(User $user, int $quizId): Quiz
     {
         $quiz = Quiz::query()->lockForUpdate()->findOrFail($quizId);
-        abort_unless(Gate::forUser($user)->allows('play', $quiz), 404);
+        abort_unless($quiz->publication_mode !== Quiz::PUBLICATION_GUEST && Gate::forUser($user)->allows('play', $quiz), 404);
 
         return $quiz->load('questions.options');
     }

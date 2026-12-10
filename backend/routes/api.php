@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AudioController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\GuestQuizPlayController;
 use App\Http\Controllers\Api\MyQuizAttemptController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\QuizCatalogController;
@@ -16,6 +17,13 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('throttle:auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login']);
+});
+
+Route::prefix('/quizzes/{guestQuiz}/guest-play')->middleware('throttle:guest-play')->scopeBindings()->group(function () {
+    Route::get('/', [GuestQuizPlayController::class, 'show'])->whereNumber('guestQuiz');
+    Route::get('/questions/{question}/audio', [GuestQuizPlayController::class, 'audio'])->whereNumber(['guestQuiz', 'question']);
+    Route::post('/questions/{question}/answer', [GuestQuizPlayController::class, 'answer'])->whereNumber(['guestQuiz', 'question']);
+    Route::post('/result', [GuestQuizPlayController::class, 'result'])->whereNumber('guestQuiz');
 });
 
 Route::middleware('auth:sanctum')->group(function () {

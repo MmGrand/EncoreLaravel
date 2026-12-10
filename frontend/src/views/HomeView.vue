@@ -15,7 +15,7 @@ const waveform = [12, 19, 13, 30, 48, 34, 57, 78, 46, 63, 94, 72, 100, 67, 87, 5
           <RouterLink :to="{ name: 'quiz-catalog' }" class="button button-primary">Выбрать квиз</RouterLink>
           <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary">Создать квиз</RouterLink>
         </div>
-        <p v-if="!auth.user" class="muted text-sm">Для игры и создания квизов нужен аккаунт.</p>
+        <p v-if="!auth.user" class="muted text-sm">Для каталога и создания квизов нужен аккаунт. Гостевой квиз можно открыть по ссылке.</p>
       </div>
       <div class="home-art" aria-hidden="true">
         <div class="home-wave">

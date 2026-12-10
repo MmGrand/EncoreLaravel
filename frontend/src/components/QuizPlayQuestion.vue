@@ -18,6 +18,7 @@ const props = defineProps<{
   canAnswer: boolean
   ranked: boolean
   beforePlay?: () => Promise<void>
+  loadPlaybackUrl?: () => Promise<string>
 }>()
 const emit = defineEmits<{ started: []; answer: [value: number | string] }>()
 const text = ref('')
@@ -69,8 +70,8 @@ function submitText(): void {
         <p class="play-eyebrow">УЗНАЙТЕ МЕЛОДИЮ</p>
         <h3>{{ question.text }}</h3>
       </div>
-      <AudioPlayer v-if="!answered" :key="question.id" :saved-path="question.audio_path" :audio="null"
-        :before-play="beforePlay" @started="emit('started')" />
+      <AudioPlayer v-if="!answered" :key="question.id" :saved-path="question.audio_path ?? ''" :audio="null"
+        :before-play="beforePlay" :load-playback-url="loadPlaybackUrl" @started="emit('started')" />
     </div>
 
     <p v-if="ranked && !timerStarted && !answered" class="muted text-sm">Таймер запустится при нажатии Play и будет включать загрузку аудио. После начала вопросы квиза нельзя изменить.</p>

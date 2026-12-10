@@ -406,7 +406,7 @@ paths:
       tags: [Quizzes]
       operationId: updateQuizPublication
       summary: Опубликовать квиз или снять его с публикации
-      description: Новые квизы приватны; публикацию может менять только владелец.
+      description: При первой публикации владелец выбирает режим. По умолчанию используется рейтинговый режим. Смена выбранного режима запрещена, в том числе после снятия квиза с публикации.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -428,6 +428,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Запрошенный режим отличается от режима первой публикации.
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -675,6 +677,112 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
+  /api/quizzes/{id}/guest-play:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    get:
+      tags: [Quizzes]
+      operationId: showGuestQuiz
+      summary: Получить опубликованный гостевой квиз
+      description: Аккаунт не нужен. Ответы и ключи объектов аудио отсутствуют в данных вопросов.
+      security: []
+      responses:
+        '200':
+          description: Вопросы гостевого квиза
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizPlayEnvelope'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
+  /api/quizzes/{id}/guest-play/questions/{questionId}/audio:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+      - $ref: '#/components/parameters/QuestionId'
+    get:
+      tags: [Audio]
+      operationId: getGuestQuizAudio
+      summary: Получить URL аудио вопроса гостевого квиза
+      description: URL действует одну минуту. Снятие квиза с публикации прекращает выдачу новых URL.
+      security: []
+      responses:
+        '200':
+          description: Подписанный URL аудиофрагмента
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudioPlaybackUrl'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
+  /api/quizzes/{id}/guest-play/questions/{questionId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+      - $ref: '#/components/parameters/QuestionId'
+    post:
+      tags: [Quizzes]
+      operationId: checkGuestQuizAnswer
+      summary: Проверить ответ на вопрос гостевого квиза
+      description: Аккаунт не нужен. Браузерный клиент сначала получает CSRF-cookie.
+      security:
+        - csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerQuestionRequest'
+      responses:
+        '200':
+          description: Правильный вариант или исполнитель и результат проверки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorrectAnswer'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
+  /api/quizzes/{id}/guest-play/result:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    post:
+      tags: [Quizzes]
+      operationId: scoreGuestQuiz
+      summary: Рассчитать результат гостевого квиза
+      description: Аккаунт не нужен. Результат не сохраняется, а поле is_saved всегда равно false. Браузерный клиент сначала получает CSRF-cookie.
+      security:
+        - csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuizAttemptRequest'
+      responses:
+        '200':
+          description: Баллы и разбор ответов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizAttemptResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
   /api/quizzes/{id}/ranked-play:
     parameters:
       - $ref: '#/components/parameters/QuizId'
@@ -906,6 +1014,14 @@ components:
       schema:
         type: integer
         minimum: 1
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Идентификатор вопроса в этом квизе
+      schema:
+        type: integer
+        minimum: 1
   responses:
     Unauthenticated:
       description: Требуется действующая сессия
@@ -925,6 +1041,8 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ValidationError'
+    GuestRateLimited:
+      description: Превышен общий лимит гостевых запросов с IP-адреса (120 в минуту).
   schemas:
     User:
       type: object
@@ -1117,7 +1235,7 @@ components:
             $ref: '#/components/schemas/Option'
     PlayQuestion:
       type: object
-      required: [id, text, audio_path, audio_duration_ms, position, options]
+      required: [id, text, audio_duration_ms, position, options]
       properties:
         id:
           type: integer
@@ -1125,6 +1243,7 @@ components:
           type: string
         audio_path:
           type: string
+          description: Присутствует в защищённых игровых ответах API. Гостевой клиент запрашивает URL по идентификатору вопроса.
         audio_duration_ms:
           type: integer
           nullable: true
@@ -1140,7 +1259,7 @@ components:
             $ref: '#/components/schemas/PlayOption'
     Quiz:
       type: object
-      required: [id, title, description, answer_mode, is_published, created_at, updated_at]
+      required: [id, title, description, answer_mode, is_published, publication_mode, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -1153,6 +1272,8 @@ components:
           $ref: '#/components/schemas/AnswerMode'
         is_published:
           type: boolean
+        publication_mode:
+          $ref: '#/components/schemas/QuizPublicationMode'
         questions_locked:
           type: boolean
           description: Вопросы заблокированы после начала рейтингового прохождения.
@@ -1176,7 +1297,7 @@ components:
             $ref: '#/components/schemas/Question'
     QuizForPlay:
       type: object
-      required: [id, title, description, is_published, is_owner, ranked, questions]
+      required: [id, title, description, is_published, publication_mode, is_owner, ranked, questions]
       properties:
         id:
           type: integer
@@ -1187,6 +1308,8 @@ components:
           nullable: true
         is_published:
           type: boolean
+        publication_mode:
+          $ref: '#/components/schemas/QuizPublicationMode'
         is_owner:
           type: boolean
           description: Текущий пользователь является автором квиза и может смотреть его историю прохождений.
@@ -1195,7 +1318,7 @@ components:
           description: У игрока нет сохранённого результата, и он должен использовать серверный рейтинговый поток.
         questions:
           type: array
-          description: Пустой список, если у игрока нет сохранённого результата.
+          description: Пустой список, если игроку нужно пройти квиз в рейтинговом режиме.
           items:
             $ref: '#/components/schemas/PlayQuestion'
     RankedPlayState:
@@ -1588,12 +1711,21 @@ components:
               type: integer
             total:
               type: integer
+    QuizPublicationMode:
+      type: string
+      nullable: true
+      enum: [ranked, guest, null]
+      description: Значение null означает, что режим ещё не выбран.
     QuizPublicationRequest:
       type: object
       required: [published]
       properties:
         published:
           type: boolean
+        publication_mode:
+          type: string
+          enum: [ranked, guest]
+          description: Режим первой публикации. Если поле пропущено, сохраняется выбранный ранее режим или применяется ranked.
     CorrectAnswer:
       type: object
       oneOf:

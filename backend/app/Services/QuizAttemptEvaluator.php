@@ -100,6 +100,18 @@ class QuizAttemptEvaluator
         return $detail;
     }
 
+    /**
+     * @return array{correct_artist: string, is_correct: bool}|array{correct_option_id: int}
+     */
+    public function feedback(Quiz $quiz, Question $question, array $answer): array
+    {
+        $detail = $this->evaluateQuestion($question, $this->answerValue($quiz->answer_mode, $answer));
+
+        return $quiz->answer_mode === 'text'
+            ? ['correct_artist' => $detail['correct_artist'], 'is_correct' => $detail['is_correct']]
+            : ['correct_option_id' => $detail['correct_option_id']];
+    }
+
     private function matchesArtist(string $input, array $answer): bool
     {
         $input = $this->normalizeArtist($input);

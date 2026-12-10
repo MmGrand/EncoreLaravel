@@ -62,16 +62,16 @@ describe('quiz deletion', () => {
 })
 
 describe('quiz publication', () => {
-  it('publishes a quiz and copies its share URL', async () => {
+  it.each(['ranked', 'guest'] as const)('publishes a %s quiz and copies the corresponding share URL', async (mode) => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useQuizStore()
-    const quiz = { id: 7, title: 'Квиз', description: null, is_published: false }
+    const quiz = { id: 7, title: 'Квиз', description: null, is_published: false, publication_mode: null }
     vi.spyOn(store, 'loadList').mockResolvedValue({
       data: [quiz],
       meta: { current_page: 1, last_page: 1, total: 1 },
     })
-    const publish = vi.spyOn(store, 'setPublication').mockResolvedValue({ ...quiz, is_published: true })
+    const publish = vi.spyOn(store, 'setPublication').mockResolvedValue({ ...quiz, is_published: true, publication_mode: mode })
     const writeText = vi.fn().mockResolvedValue(undefined)
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -81,6 +81,7 @@ describe('quiz publication', () => {
         { path: '/', name: 'home', component: { template: '<div />' } },
         { path: '/quizzes', name: 'quizzes', component: QuizListView },
         { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/quizzes/:id/guest', name: 'quiz-guest-play', component: { template: '<div />' } },
         { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/quizzes/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
         { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
@@ -99,13 +100,29 @@ describe('quiz publication', () => {
     const trigger = actions.querySelector<HTMLElement>('summary')!
     trigger.click()
     Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(7, true))
+    const modeTrigger = await vi.waitFor(() => {
+      const summary = container.querySelector<HTMLElement>('#publication-mode-7 summary')
+      expect(summary).not.toBeNull()
+      return summary!
+    })
+    expect(modeTrigger.getAttribute('aria-label')).toBe('Режим публикации Рейтинговый')
+    if (mode === 'guest') {
+      modeTrigger.click()
+      const guestOption = Array.from(container.querySelectorAll<HTMLButtonElement>('#publication-mode-7 button'))
+        .find(button => button.textContent?.trim() === 'Гостевой')!
+      guestOption.click()
+      await vi.waitFor(() => expect(modeTrigger.getAttribute('aria-label')).toBe('Режим публикации Гостевой'))
+      expect(document.activeElement).toBe(modeTrigger)
+    }
+    container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(7, true, mode))
     await vi.waitFor(() => expect(container.textContent).toContain('Квиз опубликован.'))
     expect(actions.open).toBe(false)
     trigger.click()
     Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Скопировать ссылку')!.click()
     await vi.waitFor(() => expect(container.textContent).toContain('Ссылка скопирована.'))
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/quizzes/7/play'))
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(mode === 'guest' ? '/quizzes/7/guest' : '/quizzes/7/play'))
+    expect(Boolean(actions.querySelector('a[href$="/leaderboard"]'))).toBe(mode === 'ranked')
 
     app.unmount()
     container.remove()

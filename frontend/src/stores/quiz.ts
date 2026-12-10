@@ -1,6 +1,7 @@
+import { isAxiosError } from 'axios'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
-import { api } from '../lib/api'
+import { api, initializeCsrf } from '../lib/api'
 
 export interface QuizOption {
   id?: number
@@ -9,6 +10,7 @@ export interface QuizOption {
 }
 
 export type QuizAnswerMode = 'choice' | 'text'
+export type QuizPublicationMode = 'ranked' | 'guest'
 
 export interface QuizTextAnswer {
   artist: string
@@ -31,6 +33,7 @@ export interface QuizSummary {
   title: string
   description: string | null
   is_published: boolean
+  publication_mode?: QuizPublicationMode | null
   creator_name?: string
   creator_profile_id?: number | null
 }
@@ -77,7 +80,7 @@ export interface QuizPlayOption {
 export interface QuizPlayQuestion {
   id: number
   text: string
-  audio_path: string
+  audio_path?: string
   audio_duration_ms: number
   position: number
   options: QuizPlayOption[]
@@ -175,6 +178,23 @@ export interface QuizInput {
 export const useQuizStore = defineStore('quiz', () => {
   const quizzes = ref<QuizSummary[]>([])
   const current = ref<Quiz | null>(null)
+  let guestCsrf: Promise<void> | undefined
+
+  async function postGuest<T>(path: string, payload: object): Promise<T> {
+    try {
+      await (guestCsrf ??= initializeCsrf())
+    } catch (error) {
+      guestCsrf = undefined
+      throw error
+    }
+
+    try {
+      return (await api.post<T>(path, payload)).data
+    } catch (error) {
+      if (isAxiosError(error) && error.response?.status === 419) guestCsrf = undefined
+      throw error
+    }
+  }
 
   async function loadList(search: string, sort: QuizSort, page: number): Promise<QuizListPage> {
     const response = await api.get<QuizListPage>('/quizzes', { params: { search, sort, page } })
@@ -186,8 +206,11 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data
   }
 
-  async function setPublication(id: number, published: boolean): Promise<QuizSummary> {
-    const response = await api.put<{ data: QuizSummary }>(`/quizzes/${id}/publication`, { published })
+  async function setPublication(id: number, published: boolean, publicationMode?: QuizPublicationMode): Promise<QuizSummary> {
+    const response = await api.put<{ data: QuizSummary }>(`/quizzes/${id}/publication`, {
+      published,
+      ...(publicationMode ? { publication_mode: publicationMode } : {}),
+    })
     return response.data.data
   }
 
@@ -202,9 +225,14 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data.data
   }
 
-  async function loadForPlay(id: number): Promise<QuizForPlay> {
-    const response = await api.get<{ data: QuizForPlay }>(`/quizzes/${id}/play`)
+  async function loadForPlay(id: number, guest = false): Promise<QuizForPlay> {
+    const response = await api.get<{ data: QuizForPlay }>(`/quizzes/${id}/${guest ? 'guest-play' : 'play'}`)
     return response.data.data
+  }
+
+  async function loadGuestAudio(id: number, questionId: number): Promise<string> {
+    const response = await api.get<{ playback_url: string }>(`/quizzes/${id}/guest-play/questions/${questionId}/audio`)
+    return response.data.playback_url
   }
 
   async function loadRankedPlay(id: number): Promise<RankedPlayState> {
@@ -224,7 +252,9 @@ export const useQuizStore = defineStore('quiz', () => {
     return (await api.get<LeaderboardPage>(`/quizzes/${id}/leaderboard`, { params: { page } })).data
   }
 
-  async function submitAttempt(id: number, answers: QuizAttemptAnswer[], idempotencyKey: string): Promise<QuizAttemptResult> {
+  async function submitAttempt(id: number, answers: QuizAttemptAnswer[], idempotencyKey: string, guest = false): Promise<QuizAttemptResult> {
+    if (guest) return postGuest<QuizAttemptResult>(`/quizzes/${id}/guest-play/result`, { answers })
+
     const response = await api.post<QuizAttemptResult>(`/quizzes/${id}/attempts`, {
       answers,
       idempotency_key: idempotencyKey,
@@ -242,14 +272,23 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data
   }
 
-  async function checkAnswer(id: number, questionId: number, optionId: number | null): Promise<number> {
+  async function checkAnswer(id: number, questionId: number, optionId: number | null, guest = false): Promise<number> {
+    if (guest) {
+      const feedback = await postGuest<{ correct_option_id: number }>(
+        `/quizzes/${id}/guest-play/questions/${questionId}/answer`, { option_id: optionId },
+      )
+      return feedback.correct_option_id
+    }
+
     const response = await api.post<{ correct_option_id: number }>(
       `/quizzes/${id}/questions/${questionId}/answer`, { option_id: optionId },
     )
     return response.data.correct_option_id
   }
 
-  async function checkTextAnswer(id: number, questionId: number, answer: string | null): Promise<QuizTextFeedback> {
+  async function checkTextAnswer(id: number, questionId: number, answer: string | null, guest = false): Promise<QuizTextFeedback> {
+    if (guest) return postGuest<QuizTextFeedback>(`/quizzes/${id}/guest-play/questions/${questionId}/answer`, { answer_text: answer })
+
     const response = await api.post<QuizTextFeedback>(
       `/quizzes/${id}/questions/${questionId}/answer`, { answer_text: answer },
     )
@@ -279,6 +318,7 @@ export const useQuizStore = defineStore('quiz', () => {
     loadStatistics,
     load,
     loadForPlay,
+    loadGuestAudio,
     loadRankedPlay,
     startRankedQuestion,
     answerRankedQuestion,

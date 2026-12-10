@@ -8,6 +8,7 @@ const props = defineProps<{
   options: readonly { value: Value; label: string }[]
   disabled?: boolean
   disabledText?: string
+  describedBy?: string
 }>()
 const emit = defineEmits<{ select: [value: Value] }>()
 const selectedLabel = computed(() => props.options.find(option => option.value === props.value)?.label)
@@ -16,12 +17,12 @@ const selectedLabel = computed(() => props.options.find(option => option.value =
 <template>
   <div class="field">
     <span>{{ label }}</span>
-    <div v-if="disabled" role="group" :aria-label="label" aria-disabled="true"
+    <div v-if="disabled" role="group" :aria-label="label" :aria-describedby="describedBy" aria-disabled="true"
       class="flex min-h-12 cursor-not-allowed flex-wrap items-center justify-between gap-2 rounded-[.85rem] border border-[var(--border)] bg-[var(--surface)] px-4 py-3 text-[var(--muted)]">
       <span>{{ selectedLabel }}</span>
       <span v-if="disabledText" class="text-xs">{{ disabledText }}</span>
     </div>
-    <DisclosureDropdown v-else :label="`${label} ${selectedLabel}`">
+    <DisclosureDropdown v-else :label="`${label} ${selectedLabel}`" :described-by="describedBy">
       <template #trigger>{{ selectedLabel }}</template>
       <template #default="{ close }">
         <button v-for="option in options" :key="option.value" type="button"

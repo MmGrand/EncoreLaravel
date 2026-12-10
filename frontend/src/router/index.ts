@@ -47,6 +47,12 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/quizzes/:id/guest',
+      name: 'quiz-guest-play',
+      component: QuizPlayView,
+      props: { guest: true },
+    },
+    {
       path: '/quizzes/:id/attempts',
       name: 'quiz-attempts',
       component: () => import('../views/QuizAttemptsView.vue'),
@@ -97,7 +103,7 @@ router.beforeEach(async (to) => {
     try {
       await auth.loadCurrentUser()
     } catch (error) {
-      if (to.name !== 'home') throw error
+      if (to.name !== 'home' && to.name !== 'quiz-guest-play') throw error
     }
   }
 
