@@ -119,7 +119,8 @@ class QuizAttemptEvaluator
             return false;
         }
 
-        foreach ([$answer['artist'], ...$answer['alternatives']] as $name) {
+        $names = array_unique([$answer['artist'], ...explode(',', $answer['artist']), ...$answer['alternatives']]);
+        foreach ($names as $name) {
             $name = $this->normalizeArtist($name);
             if ($input === $name || (preg_match_all('/[\p{L}\p{N}]/u', $name) >= 5 && $this->isOneEditAway($input, $name))) {
                 return true;

@@ -144,6 +144,25 @@ class QuizAttemptEvaluatorTest extends TestCase
         self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
     }
 
+    #[TestWith(['Katy Perry', [], true])]
+    #[TestWith(['  Juice j  ', [], true])]
+    #[TestWith(['Katy Perry, Juice J', [], true])]
+    #[TestWith(['Katy', [], false])]
+    #[TestWith(['Juice j', ['JUICE J'], false])]
+    #[TestWith(['Katy Perry', ['Juice J'], true])]
+    public function test_text_matching_accepts_an_individual_credited_artist(string $input, array $excluded, bool $correct): void
+    {
+        $question = $this->question(11, []);
+        $question->text_answer = [
+            'artist' => 'Katy Perry, Juice J',
+            'song_title' => 'Dark Horse',
+            'alternatives' => [],
+            'excluded' => $excluded,
+        ];
+
+        self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
+    }
+
     /**
      * @param  list<Question>  $questions
      */
