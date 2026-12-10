@@ -69,7 +69,10 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const quizCard = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await expect(quizCard).toBeVisible()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
+  await quizCard.getByText('Действия', { exact: true }).click()
   await quizCard.getByRole('button', { name: 'Опубликовать' }).click()
+  await expect(quizCard.getByRole('status')).toHaveText('Квиз опубликован.')
+  await quizCard.getByText('Действия', { exact: true }).click()
   await expect(quizCard.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible()
 
   const quizListUrl = new URL(page.url())
@@ -180,6 +183,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page.getByText('E2E Player', { exact: true })).toBeVisible()
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
+  await quizToDelete.getByText('Действия', { exact: true }).click()
   await quizToDelete.getByRole('button', { name: 'Удалить' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Продолжить' }).click()
   await expect(quizToDelete).toHaveCount(0)

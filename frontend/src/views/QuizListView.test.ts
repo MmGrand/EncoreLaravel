@@ -35,14 +35,23 @@ describe('quiz deletion', () => {
     document.body.appendChild(container)
     const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
     app.mount(container)
-    await vi.waitFor(() => expect(container.querySelector('button.danger-link')).not.toBeNull())
+    await vi.waitFor(() => expect(container.querySelector('.quiz-card details')).not.toBeNull())
+    const actions = container.querySelector<HTMLDetailsElement>('.quiz-card details')!
+    const trigger = actions.querySelector<HTMLElement>('summary')!
+    expect(actions.open).toBe(false)
+    expect(container.querySelector('.quiz-card-actions > a')?.textContent).toBe('Пройти')
+    trigger.click()
+    expect(actions.open).toBe(true)
     expect(Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')?.getAttribute('href')).toBe('/7/leaderboard')
-    const deleteButton = container.querySelector<HTMLButtonElement>('button.danger-link')!
+    const deleteButton = Array.from(actions.querySelectorAll('button')).find(button => button.textContent === 'Удалить')!
     deleteButton.click()
     await nextTick()
+    expect(actions.open).toBe(false)
     document.querySelector<HTMLButtonElement>('dialog button')!.click()
     await nextTick()
     expect(remove).not.toHaveBeenCalled()
+    expect(document.activeElement).toBe(trigger)
+    trigger.click()
     deleteButton.click()
     await nextTick()
     document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
@@ -85,11 +94,16 @@ describe('quiz publication', () => {
     const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
     app.mount(container)
 
-    await vi.waitFor(() => expect(container.textContent).toContain('Опубликовать'))
-    Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
+    await vi.waitFor(() => expect(container.querySelector('.quiz-card details')).not.toBeNull())
+    const actions = container.querySelector<HTMLDetailsElement>('.quiz-card details')!
+    const trigger = actions.querySelector<HTMLElement>('summary')!
+    trigger.click()
+    Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
     await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(7, true))
-    await vi.waitFor(() => expect(container.textContent).toContain('Скопировать ссылку'))
-    Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Скопировать ссылку')!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Квиз опубликован.'))
+    expect(actions.open).toBe(false)
+    trigger.click()
+    Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Скопировать ссылку')!.click()
     await vi.waitFor(() => expect(container.textContent).toContain('Ссылка скопирована.'))
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/quizzes/7/play'))
 
@@ -121,11 +135,11 @@ describe('quiz search and pagination', () => {
     document.body.appendChild(container)
     const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
     app.mount(container)
-    const details = container.querySelector<HTMLDetailsElement>('.sort-dropdown')!
+    const details = container.querySelector<HTMLDetailsElement>('details')!
     const trigger = details.querySelector<HTMLElement>('summary')!
     trigger.click()
     expect(details.open).toBe(true)
-    const options = details.querySelectorAll<HTMLButtonElement>('.sort-option')
+    const options = details.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')
     expect(options[0]?.getAttribute('aria-pressed')).toBe('true')
     options[1]?.click()
     await vi.waitFor(() => expect(load).toHaveBeenLastCalledWith('музыка', 'oldest', 1))
@@ -235,7 +249,9 @@ describe('quiz search and pagination', () => {
     const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
     app.mount(container)
     await vi.waitFor(() => expect(container.textContent).toContain('Последний'))
-    container.querySelector<HTMLButtonElement>('button.danger-link')!.click()
+    const actions = container.querySelector<HTMLDetailsElement>('.quiz-card details')!
+    actions.querySelector<HTMLElement>('summary')!.click()
+    Array.from(actions.querySelectorAll('button')).find(button => button.textContent === 'Удалить')!.click()
     await nextTick()
     document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
     await vi.waitFor(() => expect(container.textContent).toContain('Первый'))

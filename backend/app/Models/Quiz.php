@@ -16,6 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int $user_id Идентификатор владельца квиза.
  * @property string $title Название квиза.
  * @property string|null $description Описание квиза.
+ * @property string $answer_mode Формат ответа на вопросы.
  * @property bool $is_published Признак публикации квиза.
  * @property Carbon|null $questions_locked_at Время блокировки вопросов для рейтинга.
  * @property Carbon $created_at Время создания квиза.
@@ -24,9 +25,11 @@ use Illuminate\Support\Carbon;
  * @property-read Collection<int, Question> $questions Вопросы квиза, упорядоченные по позиции.
  * @property-read Collection<int, QuizAttempt> $attempts Попытки прохождения квиза.
  */
-#[Fillable(['title', 'description'])]
+#[Fillable(['title', 'description', 'answer_mode'])]
 class Quiz extends Model
 {
+    protected $attributes = ['answer_mode' => 'choice'];
+
     public function user(): BelongsTo
     {
         return $this->belongsTo(User::class);

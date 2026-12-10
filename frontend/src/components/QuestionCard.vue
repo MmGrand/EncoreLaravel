@@ -1,15 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import AudioEditor from './AudioEditor.vue'
 import AudioPlayer from './AudioPlayer.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../lib/confirm'
-import type { QuizQuestion } from '../stores/quiz'
+import type { QuizAnswerMode, QuizQuestion } from '../stores/quiz'
 
 const props = defineProps<{
   question: QuizQuestion
   number: number
   audio: Blob | null
+  answerMode: QuizAnswerMode
   disabled: boolean
 }>()
 const emit = defineEmits<{
@@ -22,6 +23,19 @@ const emit = defineEmits<{
 const replacing = ref(!props.question.audio_path && !props.audio)
 const editingDirty = ref(false)
 const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const alternatives = ref(props.question.text_answer?.alternatives.join('; ') ?? '')
+const excluded = ref(props.question.text_answer?.excluded.join('; ') ?? '')
+
+watch([alternatives, excluded], ([nextAlternatives, nextExcluded], [previousAlternatives, previousExcluded]) => {
+  const answer = props.question.text_answer
+  if (!answer) return
+  if (nextAlternatives !== previousAlternatives) answer.alternatives = splitAnswers(nextAlternatives)
+  if (nextExcluded !== previousExcluded) answer.excluded = splitAnswers(nextExcluded)
+})
+
+function splitAnswers(value: string): string[] {
+  return value.split(';').map(answer => answer.trim()).filter(Boolean)
+}
 
 function setDirty(value: boolean): void {
   editingDirty.value = value
@@ -59,7 +73,7 @@ function moveOption(index: number, direction: -1 | 1): void {
     </div>
     <label class="field">
       Текст вопроса
-      <textarea v-model="question.text" required class="input" />
+      <textarea v-model="question.text" required :disabled="disabled" class="input" />
     </label>
     <div v-if="question.audio_path || audio" class="panel-raised space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-3">
@@ -78,7 +92,29 @@ function moveOption(index: number, direction: -1 | 1): void {
       <AudioEditor @prepared="prepared" @processing="emit('processing', $event)" @dirty="setDirty" />
       <button v-if="question.audio_path || audio" type="button" class="text-link text-sm" @click="closeEditor">Отменить выбор файла</button>
     </div>
-    <fieldset class="space-y-3">
+    <fieldset v-if="answerMode === 'text' && question.text_answer" :disabled="disabled" class="space-y-3">
+      <legend class="font-semibold">Правильный ответ</legend>
+      <div class="grid gap-3 sm:grid-cols-2">
+        <label class="field">Исполнитель
+          <input v-model.trim="question.text_answer.artist" required maxlength="255" class="input" />
+        </label>
+        <label class="field">Название песни
+          <input v-model.trim="question.text_answer.song_title" required maxlength="255" class="input" />
+        </label>
+      </div>
+      <p class="muted text-sm">Игрок вводит исполнителя. Название песни появится в итогах квиза.</p>
+      <details class="panel-raised space-y-3">
+        <summary class="cursor-pointer">Альтернативы и исключения</summary>
+        <label class="field">Альтернативные написания
+          <textarea v-model="alternatives" rows="2" class="input" />
+        </label>
+        <label class="field">Незасчитываемые ответы
+          <textarea v-model="excluded" rows="2" class="input" />
+        </label>
+        <p class="muted text-sm">Разделяйте ответы точкой с запятой. Исключения имеют приоритет.</p>
+      </details>
+    </fieldset>
+    <fieldset v-else :disabled="disabled" class="space-y-3">
       <legend class="font-semibold">Варианты ответа</legend>
       <div v-for="(option, index) in question.options" :key="index" class="option-row">
         <input type="radio" :name="`correct-${number}`" :checked="option.is_correct" :aria-label="`Правильный вариант ${index + 1}`" @change="selectCorrect(index)" />

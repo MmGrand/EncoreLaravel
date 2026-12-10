@@ -3,6 +3,7 @@
 namespace App\Http\Requests;
 
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class QuizRequest extends FormRequest
@@ -14,18 +15,30 @@ class QuizRequest extends FormRequest
 
     public function rules(): array
     {
+        $textMode = $this->input('answer_mode') === 'text';
+
         return [
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'answer_mode' => ['sometimes', 'required', Rule::in(['choice', 'text'])],
             'questions' => ['required', 'array', 'min:1', 'list'],
             'questions.*.id' => ['sometimes', 'integer', 'min:1', 'distinct'],
             'questions.*.text' => ['required', 'string'],
             'questions.*.audio_path' => ['required', 'string', 'max:255', 'distinct'],
             'questions.*.audio_duration_ms' => ['sometimes', 'integer', 'min:0'],
-            'questions.*.options' => ['required', 'array', 'list', 'min:2', 'max:6'],
+            'questions.*.options' => $textMode ? ['sometimes', 'array', 'size:0'] : ['required', 'array', 'list', 'min:2', 'max:6'],
             'questions.*.options.*.id' => ['sometimes', 'integer', 'min:1', 'distinct'],
             'questions.*.options.*.text' => ['required', 'string', 'max:255'],
             'questions.*.options.*.is_correct' => ['required', 'boolean'],
+            'questions.*.text_answer' => $textMode
+                ? ['required', 'array:artist,song_title,alternatives,excluded']
+                : ['missing'],
+            'questions.*.text_answer.artist' => ['required_if:answer_mode,text', 'string', 'max:255', 'regex:/\S/u', 'not_regex:/\x00/'],
+            'questions.*.text_answer.song_title' => ['required_if:answer_mode,text', 'string', 'max:255', 'regex:/\S/u', 'not_regex:/\x00/'],
+            'questions.*.text_answer.alternatives' => ['sometimes', 'array', 'list', 'max:20'],
+            'questions.*.text_answer.alternatives.*' => ['required', 'string', 'max:255', 'regex:/\S/u', 'not_regex:/\x00/'],
+            'questions.*.text_answer.excluded' => ['sometimes', 'array', 'list', 'max:20'],
+            'questions.*.text_answer.excluded.*' => ['required', 'string', 'max:255', 'regex:/\S/u', 'not_regex:/\x00/'],
         ];
     }
 
@@ -34,7 +47,7 @@ class QuizRequest extends FormRequest
         return [
             function (Validator $validator): void {
                 $questions = $this->input('questions');
-                if (! is_array($questions)) {
+                if ($this->input('answer_mode') === 'text' || ! is_array($questions)) {
                     return;
                 }
                 foreach ($questions as $index => $question) {

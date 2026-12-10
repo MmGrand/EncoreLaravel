@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import QuizPlayQuestion from './QuizPlayQuestion.vue'
 import QuizPlayResult from './QuizPlayResult.vue'
 import { useQuizStore, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
@@ -13,6 +13,14 @@ const loading = ref(false)
 const error = ref('')
 const remaining = ref(0)
 const audioStarted = ref(false)
+const choiceFeedback = computed(() => {
+  const answer = state.value?.status === 'answered' ? state.value.answer : null
+  return answer && 'chosen_option_id' in answer ? answer : null
+})
+const textFeedback = computed(() => {
+  const answer = state.value?.status === 'answered' ? state.value.answer : null
+  return answer && 'answer_text' in answer ? answer : null
+})
 let deadline = 0
 let timer: ReturnType<typeof setInterval> | undefined
 let disposed = false
@@ -102,12 +110,12 @@ function nextQuestion(): void {
   }
 }
 
-async function answer(optionId: number): Promise<void> {
+async function answer(value: number | string): Promise<void> {
   if (loading.value || state.value?.status !== 'question') return
   loading.value = true
   error.value = ''
   try {
-    const result = await store.answerRankedQuestion(props.quizId, state.value.question.id, optionId)
+    const result = await store.answerRankedQuestion(props.quizId, state.value.question.id, value)
     if (!disposed) setState(result)
   } catch {
     error.value = 'Не удалось сохранить ответ. Проверьте подключение и повторите попытку.'
@@ -135,8 +143,9 @@ onBeforeUnmount(() => {
   <QuizPlayQuestion v-else-if="state?.status === 'preview' || state?.status === 'question' || state?.status === 'answered'"
     :title="title" :question="state.question" :index="state.index" :total="state.total"
     :remaining-ms="remaining" :timer-started="state.status !== 'preview'" :answered="state.status === 'answered'"
-    :selected-option-id="state.status === 'answered' ? state.answer.chosen_option_id : undefined"
-    :correct-option-id="state.status === 'answered' ? state.answer.correct_option_id : null"
+    :selected-option-id="choiceFeedback?.chosen_option_id"
+    :correct-option-id="choiceFeedback?.correct_option_id ?? null"
+    :submitted-text="textFeedback?.answer_text" :text-feedback="textFeedback"
     :can-answer="state.status === 'question' && audioStarted && !loading && remaining > 0" :ranked="true"
     :before-play="startPlayback" @started="audioStarted = true" @answer="answer">
     <button v-if="state.status === 'answered' && completed" type="button" class="button button-primary play-next"

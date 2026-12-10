@@ -72,6 +72,57 @@ class RankedQuizPlayTest extends TestCase
         $this->getJson("/api/quizzes/$quiz->id/play")->assertJsonPath('data.ranked', false);
     }
 
+    public function test_ranked_text_play_reveals_song_titles_at_completion_and_locks_answer_data(): void
+    {
+        $owner = User::factory()->create();
+        $player = User::factory()->create();
+        $quiz = $this->quiz($owner);
+        $quiz->update(['answer_mode' => 'text']);
+        foreach ($quiz->questions as $question) {
+            $question->options()->delete();
+            $question->update(['text_answer' => [
+                'artist' => 'Гражданская оборона', 'song_title' => "Песня {$question->position}",
+                'alternatives' => ['ГрОб'], 'excluded' => [],
+            ]]);
+        }
+        [$first, $second] = $quiz->questions->modelKeys();
+        $url = "/api/quizzes/$quiz->id/ranked-play";
+        $this->freezeTime();
+
+        $this->actingAs($player)->getJson($url)->assertOk()
+            ->assertJsonPath('question.answer_mode', 'text')->assertJsonMissingPath('question.text_answer');
+        $this->postJson("$url/questions")->assertOk()->assertJsonMissingPath('question.text_answer');
+        $this->postJson("$url/questions/$first/answer", ['answer_text' => null])->assertConflict();
+        $this->travel(2)->seconds();
+        $this->postJson("$url/questions/$first/answer", ['answer_text' => 'гроб'])->assertOk()
+            ->assertJsonPath('answer.is_correct', true)->assertJsonPath('answer.correct_artist', 'Гражданская оборона')
+            ->assertJsonMissingPath('answer.song_title')->assertJsonMissingPath('next_question.text_answer');
+        $this->postJson("$url/questions/$first/answer", ['answer_text' => 'гроб'])->assertOk()->assertJsonPath('status', 'answered');
+        $this->postJson("$url/questions/$first/answer", ['answer_text' => 'Гражданская оборона'])->assertConflict();
+        $this->getJson($url)->assertOk()->assertJsonPath('answer.answer_text', 'гроб')->assertJsonMissingPath('answer.song_title');
+        $this->postJson("$url/questions")->assertOk()->assertJsonPath('question.id', $second);
+        $this->travel(21)->seconds();
+        $this->getJson($url)->assertOk()->assertJsonPath('status', 'completed')
+            ->assertJsonPath('result.score', 1)->assertJsonPath('result.duration_ms', 22000)
+            ->assertJsonPath('result.details.0.song_title', 'Песня 0')
+            ->assertJsonPath('result.details.1.answer_text', null)->assertJsonPath('result.details.1.song_title', 'Песня 1');
+        $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $player->id, 'score' => 1]);
+
+        $quizUrl = "/api/quizzes/$quiz->id";
+        $payload = $this->actingAs($owner)->getJson($quizUrl)->json('data');
+        $payload['title'] = 'Новое название';
+        $this->putJson($quizUrl, $payload)->assertOk()->assertJsonPath('data.title', 'Новое название');
+        $payload['questions'][0]['text_answer']['song_title'] = 'Другая песня';
+        $this->putJson($quizUrl, $payload)->assertUnprocessable()->assertJsonValidationErrors('questions');
+        $payload['answer_mode'] = 'choice';
+        foreach ($payload['questions'] as &$question) {
+            unset($question['text_answer']);
+            $question['options'] = [['text' => 'Да', 'is_correct' => true], ['text' => 'Нет', 'is_correct' => false]];
+        }
+        unset($question);
+        $this->putJson($quizUrl, $payload)->assertUnprocessable()->assertJsonValidationErrors('answer_mode');
+    }
+
     public function test_questions_are_visible_before_their_server_timer_starts(): void
     {
         $owner = User::factory()->create();

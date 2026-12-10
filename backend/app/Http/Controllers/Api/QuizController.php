@@ -11,6 +11,7 @@ use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
 use App\Models\Quiz;
 use App\Models\QuizAttempt;
+use App\Services\QuizAttemptEvaluator;
 use App\Services\QuizAttemptWriter;
 use App\Services\QuizListReader;
 use App\Services\QuizWriter;
@@ -18,7 +19,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 
 class QuizController extends Controller
 {
@@ -30,22 +30,18 @@ class QuizController extends Controller
         return new QuizPlayResource($quiz);
     }
 
-    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId): JsonResponse
+    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId, QuizAttemptEvaluator $evaluator): JsonResponse
     {
         $quiz = Quiz::query()->findOrFail($id);
         abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
         abort_unless($quiz->user_id === $request->user()->id || $quiz->attempts()->where('user_id', $request->user()->id)->exists(), 403, 'Сначала завершите рейтинговое прохождение.');
-        $question = $quiz->questions()->findOrFail($questionId);
-        $optionId = $request->validated()['option_id'];
-        if ($optionId !== null && ! $question->options()->whereKey($optionId)->exists()) {
-            throw ValidationException::withMessages([
-                'option_id' => 'Вариант ответа не принадлежит вопросу.',
-            ]);
-        }
+        $question = $quiz->questions()->with('options')->findOrFail($questionId);
+        $value = $evaluator->answerValue($quiz->answer_mode, $request->validated());
+        $detail = $evaluator->evaluateQuestion($question, $value);
 
-        $correctOption = $question->options()->where('is_correct', true)->firstOrFail();
-
-        return response()->json(['correct_option_id' => $correctOption->id]);
+        return response()->json($quiz->answer_mode === 'text'
+            ? ['correct_artist' => $detail['correct_artist'], 'is_correct' => $detail['is_correct']]
+            : ['correct_option_id' => $detail['correct_option_id']]);
     }
 
     public function attempt(QuizAttemptRequest $request, int $id, QuizAttemptWriter $writer): JsonResponse

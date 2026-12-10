@@ -1,5 +1,5 @@
 import { ref } from 'vue'
-import type { Quiz, QuizQuestion } from '../stores/quiz'
+import type { Quiz, QuizAnswerMode, QuizQuestion, QuizTextAnswer } from '../stores/quiz'
 
 export interface EditorQuestion {
   key: string
@@ -11,31 +11,62 @@ export interface QuizDraft {
   version: 1
   title: string
   description: string
+  answerMode?: QuizAnswerMode
   questions: EditorQuestion[]
   serverUpdatedAt: string | null
 }
 
-export function newQuestion(): EditorQuestion {
+export function newQuestion(answerMode: QuizAnswerMode = 'choice'): EditorQuestion {
+  const question: QuizQuestion = { text: '', audio_path: '', options: [] }
+  prepareQuestion(question, answerMode)
   return {
     key: crypto.randomUUID(),
-    question: { text: '', audio_path: '', options: [{ text: '', is_correct: true }, { text: '', is_correct: false }] },
+    question,
     audio: null,
   }
+}
+
+export function prepareQuestion(question: QuizQuestion, answerMode: QuizAnswerMode): void {
+  if (answerMode === 'text') {
+    question.text_answer ??= { artist: '', song_title: '', alternatives: [], excluded: [] }
+  } else if (question.options.length === 0) {
+    question.options = [{ text: '', is_correct: true }, { text: '', is_correct: false }]
+  }
+}
+
+function isTextAnswer(value: unknown): value is QuizTextAnswer {
+  return !!value && typeof value === 'object' &&
+    'artist' in value && typeof value.artist === 'string' &&
+    'song_title' in value && typeof value.song_title === 'string' &&
+    'alternatives' in value && Array.isArray(value.alternatives) &&
+    value.alternatives.every((item: unknown) => typeof item === 'string') &&
+    'excluded' in value && Array.isArray(value.excluded) &&
+    value.excluded.every((item: unknown) => typeof item === 'string')
 }
 
 export function useQuizDraft() {
   const title = ref('')
   const description = ref('')
+  const answerMode = ref<QuizAnswerMode>('choice')
   const questions = ref<EditorQuestion[]>([])
   const serverUpdatedAt = ref<string | null>(null)
 
   function populate(quiz: Quiz): void {
     title.value = quiz.title
     description.value = quiz.description ?? ''
+    answerMode.value = quiz.answer_mode ?? 'choice'
     serverUpdatedAt.value = quiz.updated_at ?? null
     questions.value = quiz.questions.map((question) => ({
       key: crypto.randomUUID(),
-      question,
+      question: {
+        ...question,
+        options: question.options.map(option => ({ ...option })),
+        ...(question.text_answer && { text_answer: {
+          ...question.text_answer,
+          alternatives: [...question.text_answer.alternatives],
+          excluded: [...question.text_answer.excluded],
+        } }),
+      },
       audio: null,
     }))
   }
@@ -45,6 +76,7 @@ export function useQuizDraft() {
       version: 1,
       title: title.value,
       description: description.value,
+      answerMode: answerMode.value,
       serverUpdatedAt: serverUpdatedAt.value,
       questions: questions.value.map(({ key, question, audio }) => ({
         key,
@@ -57,11 +89,12 @@ export function useQuizDraft() {
   function restore(draft: QuizDraft): void {
     title.value = draft.title
     description.value = draft.description
+    answerMode.value = draft.answerMode ?? 'choice'
     serverUpdatedAt.value = draft.serverUpdatedAt
     questions.value = draft.questions
   }
 
-  return { title, description, questions, serverUpdatedAt, populate, snapshot, restore }
+  return { title, description, answerMode, questions, serverUpdatedAt, populate, snapshot, restore }
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -97,6 +130,7 @@ export async function readDraft(key: string): Promise<QuizDraft | undefined> {
       !('questions' in draft) || !Array.isArray(draft.questions) ||
       !('title' in draft) || typeof draft.title !== 'string' ||
       !('description' in draft) || typeof draft.description !== 'string' ||
+      ('answerMode' in draft && draft.answerMode !== 'choice' && draft.answerMode !== 'text') ||
       !('serverUpdatedAt' in draft) || (draft.serverUpdatedAt !== null && typeof draft.serverUpdatedAt !== 'string') ||
       !draft.questions.every((item: unknown) => {
         if (!item || typeof item !== 'object' || !('key' in item) || typeof item.key !== 'string' ||
@@ -105,6 +139,8 @@ export async function readDraft(key: string): Promise<QuizDraft | undefined> {
         const question = item.question
         return 'text' in question && typeof question.text === 'string' &&
           'audio_path' in question && typeof question.audio_path === 'string' &&
+          ('text_answer' in question ? isTextAnswer(question.text_answer) :
+            !('answerMode' in draft) || draft.answerMode !== 'text') &&
           'options' in question && Array.isArray(question.options) &&
           question.options.every((option: unknown) => !!option && typeof option === 'object' &&
             'text' in option && typeof option.text === 'string' &&

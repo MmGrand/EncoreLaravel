@@ -2,18 +2,20 @@
 
 namespace App\Services;
 
+use App\Http\Resources\QuizPlayResource;
 use App\Models\Question;
 use App\Models\Quiz;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 use stdClass;
 
 class RankedQuizPlay
 {
     private const QUESTION_TIME_MS = 20000;
+
+    public function __construct(private QuizAttemptEvaluator $evaluator) {}
 
     public function canListen(User $user, Question $question): bool
     {
@@ -45,7 +47,7 @@ class RankedQuizPlay
                 return [
                     'status' => 'ready',
                     'total' => $quiz->questions->count(),
-                    'question' => $question === null ? null : $this->questionData($question),
+                    'question' => $question === null ? null : QuizPlayResource::question($question),
                 ];
             }
 
@@ -87,28 +89,27 @@ class RankedQuizPlay
         });
     }
 
-    public function answer(User $user, int $quizId, int $questionId, ?int $optionId): array
+    public function answer(User $user, int $quizId, int $questionId, array $answer): array
     {
-        return DB::transaction(function () use ($user, $quizId, $questionId, $optionId): array {
+        return DB::transaction(function () use ($user, $quizId, $questionId, $answer): array {
             $quiz = $this->quiz($user, $quizId);
             $session = $this->session($quiz, $user);
             abort_if($session === null, 404);
+            $value = $this->evaluator->answerValue($quiz->answer_mode, $answer);
             $answers = json_decode($session->answers, true, flags: JSON_THROW_ON_ERROR);
             $previous = collect($answers)->firstWhere('question_id', $questionId);
             if ($previous !== null) {
-                abort_if($previous['chosen_option_id'] !== $optionId && $previous['chosen_option_id'] !== null, 409, 'Ответ уже сохранён.');
+                $previousValue = $previous[$quiz->answer_mode === 'text' ? 'answer_text' : 'chosen_option_id'];
+                abort_if($previousValue !== null && $previousValue !== $value, 409, 'Ответ уже сохранён.');
 
                 return $this->stateFor($quiz, $session);
             }
 
             $question = $quiz->questions->get(count($answers));
             abort_if($session->finished_at !== null || $session->question_started_at === null || $question?->id !== $questionId, 409, 'Вопрос недоступен для ответа.');
-            if ($optionId !== null && ! $question->options->contains('id', $optionId)) {
-                throw ValidationException::withMessages(['option_id' => 'Вариант ответа не принадлежит вопросу.']);
-            }
-            abort_if($optionId === null && $this->elapsed($session) < self::QUESTION_TIME_MS, 409, 'Время на ответ ещё не истекло.');
+            abort_if($value === null && $this->elapsed($session) < self::QUESTION_TIME_MS, 409, 'Время на ответ ещё не истекло.');
 
-            $this->recordAnswer($quiz, $session, $optionId);
+            $this->recordAnswer($quiz, $session, $value);
 
             return $this->stateFor($quiz, $this->session($quiz, $user));
         });
@@ -152,7 +153,7 @@ class RankedQuizPlay
                 'total' => $quiz->questions->count(),
                 'index' => count($answers),
                 'remaining_ms' => self::QUESTION_TIME_MS - $elapsed,
-                'question' => $this->questionData($question),
+                'question' => QuizPlayResource::question($question),
             ];
         }
 
@@ -165,9 +166,9 @@ class RankedQuizPlay
                 'status' => 'answered',
                 'total' => $quiz->questions->count(),
                 'index' => count($answers) - 1,
-                'question' => $this->questionData($question),
+                'question' => QuizPlayResource::question($question),
                 'answer' => $last,
-                'next_question' => $nextQuestion === null ? null : $this->questionData($nextQuestion),
+                'next_question' => $nextQuestion === null ? null : QuizPlayResource::question($nextQuestion),
             ];
         }
 
@@ -176,7 +177,7 @@ class RankedQuizPlay
         return [
             'status' => 'ready',
             'total' => $quiz->questions->count(),
-            'question' => $question === null ? null : $this->questionData($question),
+            'question' => $question === null ? null : QuizPlayResource::question($question),
         ];
     }
 
@@ -185,20 +186,17 @@ class RankedQuizPlay
         return max(0, (int) floor(Carbon::parse($session->question_started_at)->diffInMilliseconds(now(), false)));
     }
 
-    private function recordAnswer(Quiz $quiz, stdClass $session, ?int $optionId): void
+    private function recordAnswer(Quiz $quiz, stdClass $session, int|string|null $value): void
     {
         $answers = json_decode($session->answers, true, flags: JSON_THROW_ON_ERROR);
         $question = $quiz->questions->get(count($answers));
         $elapsed = $this->elapsed($session);
-        if ($elapsed >= self::QUESTION_TIME_MS) {
-            $optionId = null;
+        $detail = $this->evaluator->evaluateQuestion($question, $value);
+        if ($elapsed >= self::QUESTION_TIME_MS && $value !== null) {
+            $detail = $this->evaluator->evaluateQuestion($question, null);
         }
-        $correct = $question->options->firstWhere('is_correct', true);
         $answers[] = [
-            'question_id' => $question->id,
-            'chosen_option_id' => $optionId,
-            'correct_option_id' => $correct->id,
-            'is_correct' => $optionId === $correct->id,
+            ...$detail,
             'duration_ms' => min($elapsed, self::QUESTION_TIME_MS),
         ];
         $finished = count($answers) === $quiz->questions->count();
@@ -212,8 +210,8 @@ class RankedQuizPlay
                 'score' => collect($answers)->where('is_correct', true)->count(),
                 'total' => count($answers),
                 'duration_ms' => array_sum(array_column($answers, 'duration_ms')),
-                'details' => $answers,
-                'questions' => $quiz->questions->map(fn (Question $question) => $this->questionData($question))->all(),
+                'details' => $quiz->questions->map(fn (Question $question, int $index) => $this->evaluator->resultDetail($question, $answers[$index]))->all(),
+                'questions' => $quiz->questions->map(QuizPlayResource::question(...))->all(),
                 'is_saved' => true,
             ];
             $quiz->attempts()->create([
@@ -225,21 +223,5 @@ class RankedQuizPlay
                 'created_at' => now(),
             ]);
         }
-    }
-
-    private function questionData(Question $question): array
-    {
-        return [
-            'id' => $question->id,
-            'text' => $question->text,
-            'audio_path' => $question->audio_path,
-            'audio_duration_ms' => $question->audio_duration_ms,
-            'position' => $question->position,
-            'options' => $question->options->map(fn ($option) => [
-                'id' => $option->id,
-                'text' => $option->text,
-                'position' => $option->position,
-            ])->values(),
-        ];
     }
 }
