@@ -2,8 +2,8 @@
 
 return [
     'agents' => [
-        'copilot' => [
-            'skills_path' => '../.github/skills',
+        'codex' => [
+            'skills_path' => '../.agents/skills',
         ],
     ],
 ];
