@@ -64,9 +64,10 @@ describe('authentication form validation', () => {
         { path: '/login', name: 'login', component: AuthView, props: { mode: 'login' } },
         { path: '/register', name: 'register', component: AuthView, props: { mode: 'register' } },
         { path: '/', name: 'home', component: { template: '<div />' } },
+        { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div />' } },
       ],
     })
-    await router.push('/login')
+    await router.push('/login?redirect=%2Fquizzes%2F9%2Fplay')
     await router.isReady()
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -79,6 +80,7 @@ describe('authentication form validation', () => {
     }
     container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
     await vi.waitFor(() => expect(login).toHaveBeenCalledWith({ email: 'test@example.test', password: 'secret' }))
+    await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('quiz-play'))
     app.unmount()
     container.remove()
   })

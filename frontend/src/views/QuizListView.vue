@@ -2,17 +2,29 @@
 import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import DisclosureDropdown from '../components/DisclosureDropdown.vue'
+import OptionDropdown from '../components/OptionDropdown.vue'
 import { useConfirm } from '../lib/confirm'
-import { useQuizStore, type QuizListPage, type QuizSort } from '../stores/quiz'
+import { useQuizStore, type QuizListPage, type QuizSort, type QuizSummary } from '../stores/quiz'
 
 const store = useQuizStore()
 const route = useRoute()
 const router = useRouter()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
+const publishing = ref<number | null>(null)
+const actionFeedback = ref<{ quizId: number; message: string } | null>(null)
+const actionClass = 'block w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[var(--surface-input)] focus-visible:bg-[var(--surface-input)]'
 const error = ref('')
 const search = ref('')
 const sort = ref<QuizSort>('newest')
+const sortOptions: { value: QuizSort; label: string }[] = [
+  { value: 'newest', label: 'Сначала новые' },
+  { value: 'oldest', label: 'Сначала старые' },
+  { value: 'title_asc', label: 'Название А–Я' },
+  { value: 'title_desc', label: 'Название Я–А' },
+]
 const page = ref(1)
 const result = ref<QuizListPage | null>(null)
 const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
@@ -42,8 +54,7 @@ async function load(): Promise<void> {
 watch(() => route.query, (query) => {
   clearTimeout(searchTimer)
   search.value = typeof query.search === 'string' ? query.search.slice(0, 255) : ''
-  const allowed: QuizSort[] = ['newest', 'oldest', 'title_asc', 'title_desc']
-  sort.value = allowed.find((value) => value === query.sort) ?? 'newest'
+  sort.value = sortOptions.find(option => option.value === query.sort)?.value ?? 'newest'
   const requestedPage = Number(query.page)
   page.value = Number.isSafeInteger(requestedPage) && requestedPage > 0 ? requestedPage : 1
   void load()
@@ -67,6 +78,11 @@ function scheduleSearch(): void {
   searchTimer = setTimeout(() => updateQuery(1), 300)
 }
 
+function selectSort(value: QuizSort): void {
+  sort.value = value
+  updateQuery(1)
+}
+
 onBeforeUnmount(() => {
   generation++
   clearTimeout(searchTimer)
@@ -85,6 +101,35 @@ async function remove(id: number): Promise<void> {
     deleting.value = null
   }
 }
+
+async function setPublication(quiz: QuizSummary, published: boolean): Promise<void> {
+  publishing.value = quiz.id
+  error.value = ''
+  actionFeedback.value = null
+  try {
+    const updated = await store.setPublication(quiz.id, published)
+    const index = store.quizzes.findIndex((item) => item.id === quiz.id)
+    if (index >= 0) store.quizzes[index] = updated
+    actionFeedback.value = { quizId: quiz.id, message: updated.is_published ? 'Квиз опубликован.' : 'Квиз снят с публикации.' }
+  } catch {
+    error.value = published
+      ? 'Не удалось опубликовать квиз. Попробуйте ещё раз.'
+      : 'Не удалось снять квиз с публикации. Попробуйте ещё раз.'
+  } finally {
+    publishing.value = null
+  }
+}
+
+async function copyShareLink(id: number): Promise<void> {
+  try {
+    if (!navigator.clipboard) throw new Error('Буфер обмена недоступен.')
+    const path = router.resolve({ name: 'quiz-play', params: { id } }).href
+    await navigator.clipboard.writeText(new URL(path, window.location.origin).toString())
+    actionFeedback.value = { quizId: id, message: 'Ссылка скопирована.' }
+  } catch {
+    actionFeedback.value = { quizId: id, message: 'Не удалось скопировать ссылку.' }
+  }
+}
 </script>
 
 <template>
@@ -92,7 +137,7 @@ async function remove(id: number): Promise<void> {
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
     <div class="page-heading">
       <div>
-        <p class="eyebrow">Ваша коллекция</p>
+        <Breadcrumbs :items="[{ label: 'Мои квизы' }]" />
         <h1 class="page-title">Мои квизы</h1>
         <p class="page-description">Все ваши музыкальные идеи в одном месте.</p>
       </div>
@@ -103,15 +148,7 @@ async function remove(id: number): Promise<void> {
         Поиск по названию
         <input v-model="search" class="input" type="search" maxlength="255" @input="scheduleSearch">
       </label>
-      <label class="field grow">
-        Сортировка
-        <select v-model="sort" class="input" @change="updateQuery(1)">
-          <option value="newest">Сначала новые</option>
-          <option value="oldest">Сначала старые</option>
-          <option value="title_asc">Название А–Я</option>
-          <option value="title_desc">Название Я–А</option>
-        </select>
-      </label>
+      <OptionDropdown class="grow" label="Сортировка" :value="sort" :options="sortOptions" @select="selectSort" />
     </div>
     <div v-if="error" role="alert" class="notice notice-error">
       {{ error }}
@@ -126,18 +163,41 @@ async function remove(id: number): Promise<void> {
       <p class="page-description">Создайте первый квиз и наполните его музыкой.</p>
       <RouterLink :to="{ name: 'quiz-create', query: route.query }" class="button button-secondary mt-5">Создать квиз</RouterLink>
     </div>
-    <ul v-else-if="!error && result" class="quiz-grid">
+    <ul v-else-if="result?.data.length" class="quiz-grid">
       <li v-for="quiz in store.quizzes" :key="quiz.id" class="panel quiz-card">
         <div>
           <p class="eyebrow">Квиз</p>
           <h2 class="section-title mt-3">{{ quiz.title }}</h2>
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
         </div>
-        <div class="quiz-card-actions">
-          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="text-link">Пройти</RouterLink>
-          <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }" class="text-link">История</RouterLink>
-          <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }" class="text-link">Редактировать</RouterLink>
-          <button type="button" :disabled="deleting !== null" class="danger-link" @click="remove(quiz.id)">Удалить</button>
+        <div class="quiz-card-actions justify-between">
+          <RouterLink :to="{ name: 'quiz-play', params: { id: quiz.id }, query: route.query }" class="button button-primary">Пройти</RouterLink>
+          <DisclosureDropdown compact :label="`Действия для квиза «${quiz.title}»`">
+            <template #trigger>Действия</template>
+            <template #default="{ close }">
+              <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }"
+                :class="actionClass" @click="close(false)">Редактировать</RouterLink>
+              <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }"
+                :class="actionClass" @click="close(false)">История</RouterLink>
+              <RouterLink :to="{ name: 'quiz-leaderboard', params: { id: quiz.id }, query: route.query }"
+                :class="actionClass" @click="close(false)">Турнирная таблица</RouterLink>
+              <hr class="my-0.5 border-[var(--border)]">
+              <button type="button" :class="actionClass" :disabled="publishing === quiz.id"
+                @click="close(); setPublication(quiz, !quiz.is_published)">
+                {{ publishing === quiz.id ? 'Сохранение…' : quiz.is_published ? 'Снять с публикации' : 'Опубликовать' }}
+              </button>
+              <button v-if="quiz.is_published" type="button" :class="actionClass" @click="close(); copyShareLink(quiz.id)">
+                Скопировать ссылку
+              </button>
+              <hr class="my-0.5 border-[var(--border)]">
+              <button type="button" :disabled="deleting !== null" :class="actionClass" class="text-[var(--danger)]"
+                @click="close(); remove(quiz.id)">Удалить</button>
+            </template>
+          </DisclosureDropdown>
+          <p v-if="publishing === quiz.id" role="status" class="muted basis-full text-sm">Сохраняем изменения…</p>
+          <p v-else-if="actionFeedback?.quizId === quiz.id" role="status" class="muted basis-full text-sm">
+            {{ actionFeedback.message }}
+          </p>
         </div>
       </li>
     </ul>

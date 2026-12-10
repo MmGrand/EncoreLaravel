@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Models\Quiz;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Pagination\LengthAwarePaginator;
 
 class QuizListReader
@@ -12,7 +14,22 @@ class QuizListReader
      */
     public function paginate(User $user, array $data): LengthAwarePaginator
     {
-        $query = $user->quizzes();
+        return $this->paginateQuery(Quiz::query()->whereBelongsTo($user), $data);
+    }
+
+    /**
+     * @param  array{search?: string|null, sort?: string, page?: int|string}  $data
+     */
+    public function paginatePublished(array $data): LengthAwarePaginator
+    {
+        return $this->paginateQuery(Quiz::query()->with('user:id,name,is_profile_public')->where('is_published', true), $data);
+    }
+
+    /**
+     * @param  array{search?: string|null, sort?: string, page?: int|string}  $data
+     */
+    private function paginateQuery(Builder $query, array $data): LengthAwarePaginator
+    {
         $search = trim($data['search'] ?? '');
         if ($search !== '') {
             $escaped = str_replace(['!', '%', '_'], ['!!', '!%', '!_'], $search);

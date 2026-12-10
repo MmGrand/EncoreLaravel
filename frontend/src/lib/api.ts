@@ -15,9 +15,10 @@ export const api = axios.create({
 api.interceptors.response.use(
   (response) => response,
   (error: unknown) => {
-    if (axios.isAxiosError(error) && error.response?.status === 401) {
+    if (axios.isAxiosError(error) && error.response?.status === 401 && error.config?.url !== '/user') {
       if (window.location.pathname !== '/login' && window.location.pathname !== '/register') {
-        window.location.assign('/login')
+        const redirect = `${window.location.pathname}${window.location.search}${window.location.hash}`
+        window.location.assign(`/login?redirect=${encodeURIComponent(redirect)}`)
       }
     }
 

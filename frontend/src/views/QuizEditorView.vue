@@ -4,20 +4,27 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import draggable from 'vuedraggable'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import Breadcrumbs from '../components/Breadcrumbs.vue'
+import OptionDropdown from '../components/OptionDropdown.vue'
 import QuestionCard from '../components/QuestionCard.vue'
 import { api } from '../lib/api'
 import { useConfirm } from '../lib/confirm'
-import { deleteDraft, newQuestion, readDraft, useQuizDraft, writeDraft, type QuizDraft } from '../lib/quizDraft'
+import { deleteDraft, newQuestion, prepareQuestion, readDraft, useQuizDraft, writeDraft, type QuizDraft } from '../lib/quizDraft'
 import { useAuthStore } from '../stores/auth'
-import { useQuizStore, type QuizQuestion } from '../stores/quiz'
+import { useQuizStore, type QuizAnswerMode, type QuizQuestion } from '../stores/quiz'
 
 const route = useRoute()
 const router = useRouter()
 const store = useQuizStore()
 const auth = useAuthStore()
-const { title, description, questions, serverUpdatedAt, populate, snapshot, restore } = useQuizDraft()
+const { title, description, answerMode, questions, serverUpdatedAt, populate, snapshot, restore } = useQuizDraft()
+const answerModes: { value: QuizAnswerMode; label: string }[] = [
+  { value: 'choice', label: 'Выбор варианта' },
+  { value: 'text', label: 'Ввод исполнителя' },
+]
 const loading = ref(false)
 const ready = ref(false)
+const questionsLocked = ref(false)
 const saving = ref(false)
 const processing = ref(false)
 const audioDirty = ref(false)
@@ -74,7 +81,11 @@ function flushDraft(): Promise<void> {
   return writeQueue
 }
 
-watch([title, description, questions], () => {
+watch(answerMode, (mode) => {
+  for (const { question } of questions.value) prepareQuestion(question, mode)
+})
+
+watch([title, description, answerMode, questions], () => {
   saved.value = false
   queueDraft()
 }, { deep: true, flush: 'sync' })
@@ -93,7 +104,9 @@ onMounted(async () => {
     quizId = id
     loading.value = true
     try {
-      populate(await store.load(id))
+      const loaded = await store.load(id)
+      questionsLocked.value = loaded.questions_locked === true
+      populate(loaded)
     } catch {
       error.value = 'Не удалось загрузить квиз.'
       return
@@ -125,7 +138,10 @@ function beginEditing(): void {
 
 function restoreDraft(): void {
   if (!pendingDraft.value) return
-  restore(pendingDraft.value)
+  const draft = pendingDraft.value
+  restore(questionsLocked.value
+    ? { ...draft, answerMode: answerMode.value, questions: questions.value }
+    : draft)
   beginEditing()
 }
 
@@ -139,7 +155,7 @@ async function discardDraft(): Promise<void> {
 }
 
 function addQuestion(): void {
-  const item = newQuestion()
+  const item = newQuestion(answerMode.value)
   questions.value.push(item)
   activeKey.value = item.key
 }
@@ -169,6 +185,18 @@ async function moveQuestion(index: number, direction: -1 | 1): Promise<void> {
     await nextTick()
     if (handle instanceof HTMLElement && handle.isConnected) handle.focus()
   }
+}
+
+function validAnswer(question: QuizQuestion): boolean {
+  if (answerMode.value === 'text') {
+    const answer = question.text_answer
+    return !!answer && [answer.artist, answer.song_title].every(value => value.trim() && value.length <= 255) &&
+      [answer.alternatives, answer.excluded].every(list =>
+        list.length <= 20 && list.every(value => value.trim() && value.length <= 255))
+  }
+  return question.options.length >= 2 && question.options.length <= 6 &&
+    question.options.every(option => option.text.trim() && option.text.length <= 255) &&
+    question.options.filter(option => option.is_correct).length === 1
 }
 
 async function uploadAudio(blob: Blob): Promise<string> {
@@ -209,15 +237,14 @@ async function save(): Promise<void> {
     return
   }
   const invalid = questions.value.findIndex(({ question, audio }) =>
-    !question.text.trim() || (!question.audio_path && !audio) ||
-    question.options.length < 2 || question.options.length > 6 ||
-    question.options.some((option) => !option.text.trim() || option.text.length > 255) ||
-    question.options.filter((option) => option.is_correct).length !== 1,
+    !question.text.trim() || (!question.audio_path && !audio) || !validAnswer(question),
   )
   if (invalid !== -1) {
     const item = questions.value[invalid]
     if (item) activeKey.value = item.key
-    error.value = `Проверьте вопрос ${invalid + 1}: заполните текст и варианты, добавьте аудио и выберите один правильный ответ.`
+    error.value = answerMode.value === 'text'
+      ? `Проверьте вопрос ${invalid + 1}: заполните текст, добавьте аудио, укажите исполнителя и название песни. В каждом списке может быть до 20 ответов по 255 символов.`
+      : `Проверьте вопрос ${invalid + 1}: заполните текст и варианты, добавьте аудио и выберите один правильный ответ.`
     await nextTick()
     errorNotice.value?.focus()
     return
@@ -226,15 +253,21 @@ async function save(): Promise<void> {
   await flushDraft()
   try {
     const payload: QuizQuestion[] = []
-    for (const [index, { question, audio }] of questions.value.entries()) {
+    for (const [index, { question: { text_answer, options, ...question }, audio }] of questions.value.entries()) {
       try {
-        payload.push({ ...question, audio_path: audio ? await uploadAudio(audio) : question.audio_path })
+        payload.push({
+          ...question,
+          audio_path: audio ? await uploadAudio(audio) : question.audio_path,
+          ...(answerMode.value === 'text' ? { options: [], text_answer } : { options }),
+        })
       } catch {
         activeKey.value = questions.value[index]?.key ?? null
         throw new Error(`Не удалось загрузить аудио вопроса ${index + 1}. Проверьте подключение и повторите попытку.`)
       }
     }
-    const quiz = await store.save({ title: title.value, description: description.value || null, questions: payload }, quizId)
+    const quiz = await store.save({
+      title: title.value, description: description.value || null, answer_mode: answerMode.value, questions: payload,
+    }, quizId)
     suspendWrites = true
     pendingWrite = false
     await writeQueue
@@ -245,6 +278,7 @@ async function save(): Promise<void> {
       draftError.value = 'Квиз сохранён, но удалить старый черновик не удалось.'
     }
     quizId = quiz.id
+    questionsLocked.value = quiz.questions_locked === true
     populate(quiz)
     draftKey = keyFor(quizId)
     activeKey.value = null
@@ -303,11 +337,14 @@ onBeforeUnmount(() => {
 <template>
   <section class="page-stack">
     <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <Breadcrumbs :items="[
+      { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
+      { label: activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' },
+    ]" />
     <div>
       <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
-      <RouterLink v-else :to="{ name: 'quizzes', query: route.query }" class="text-link text-sm">← К списку квизов</RouterLink>
       <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
-      <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и варианты ответа.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
+      <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и ответ.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
     </div>
     <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
     <p v-if="error" id="quiz-editor-error" ref="errorNotice" role="alert" tabindex="-1" class="notice notice-error">{{ error }}</p>
@@ -316,17 +353,20 @@ onBeforeUnmount(() => {
     <div v-if="pendingDraft" class="panel space-y-4">
       <h2 class="section-title">Найден черновик</h2>
       <p class="muted">Восстановить изменения, сохранённые в этом браузере?</p>
+      <p v-if="questionsLocked" class="muted">После блокировки вопросов из черновика можно восстановить название и описание квиза.</p>
       <p v-if="draftConflict" class="notice notice-error">Квиз на сервере изменился после создания черновика. Восстановление может перезаписать новые данные.</p>
       <div class="editor-actions">
         <button type="button" class="button button-primary" @click="restoreDraft">Восстановить</button>
         <button type="button" class="button button-secondary" @click="discardDraft">Удалить черновик</button>
       </div>
     </div>
+    <p v-if="questionsLocked" class="notice">Рейтинговое прохождение уже началось. Можно изменить название и описание квиза.</p>
+    <p v-else-if="quizId" class="muted">После начала первого рейтингового прохождения формат ответа, вопросы и аудио будут заблокированы.</p>
     <form v-if="ready" class="space-y-6" novalidate @submit.prevent="!activeQuestion && save()">
       <fieldset :disabled="saving || processing" class="space-y-6">
         <template v-if="activeQuestion">
           <QuestionCard :key="activeQuestion.key" :question="activeQuestion.question" :number="activeIndex + 1"
-            :audio="activeQuestion.audio" :disabled="saving || processing"
+            :audio="activeQuestion.audio" :answer-mode="answerMode" :disabled="saving || processing || questionsLocked"
             @prepared="activeQuestion.audio = $event" @cancel-replacement="activeQuestion.audio = null"
             @processing="processing = $event" @dirty="audioDirty = $event" />
           <button type="button" class="button button-secondary" @click="returnToList">К вопросам</button>
@@ -342,19 +382,23 @@ onBeforeUnmount(() => {
               <textarea ref="descriptionInput" v-model.trim="description" maxlength="2000" class="input"
                 :aria-invalid="descriptionInvalid" :aria-describedby="descriptionInvalid ? 'quiz-editor-error' : undefined" />
             </label>
+            <OptionDropdown label="Формат ответа" :value="answerMode" :options="answerModes"
+              :disabled="questionsLocked || saving || processing" :disabled-text="questionsLocked ? 'Заблокировано' : undefined"
+              @select="answerMode = $event" />
           </div>
           <div class="panel space-y-4">
             <div class="page-heading">
               <h2 class="section-title">Вопросы</h2>
-              <button type="button" class="button button-secondary" @click="addQuestion">Добавить вопрос</button>
+              <button type="button" class="button button-secondary" :disabled="questionsLocked" @click="addQuestion">Добавить вопрос</button>
             </div>
             <p v-if="!questions.length" class="muted">Вопросов пока нет.</p>
-            <p v-else class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
+            <p v-else-if="!questionsLocked" class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
             <draggable v-model="questions" item-key="key" handle=".question-drag-handle" :animation="150"
-              :disabled="saving || processing" class="space-y-3" @end="reorderMessage = 'Порядок вопросов изменён.'">
+              :disabled="saving || processing || questionsLocked" class="space-y-3" @end="reorderMessage = 'Порядок вопросов изменён.'">
               <template #item="{ element, index }">
                 <div class="panel-raised question-row">
                   <button type="button" class="question-drag-handle"
+                    :disabled="questionsLocked"
                     :aria-label="`Вопрос ${index + 1}: перетащите или используйте стрелки вверх и вниз для сортировки`"
                     aria-keyshortcuts="ArrowUp ArrowDown"
                     @keydown.up.prevent="moveQuestion(index, -1)" @keydown.down.prevent="moveQuestion(index, 1)">⠿</button>
@@ -363,8 +407,8 @@ onBeforeUnmount(() => {
                     <p class="mt-1">{{ element.question.text || 'Новый вопрос' }}</p>
                   </div>
                   <div class="editor-actions">
-                    <button type="button" class="text-link" @click="activeKey = element.key">Редактировать</button>
-                    <button type="button" class="danger-link" @click="removeQuestion(index)">Удалить</button>
+                    <button type="button" class="text-link" @click="activeKey = element.key">{{ questionsLocked ? 'Посмотреть' : 'Редактировать' }}</button>
+                    <button v-if="!questionsLocked" type="button" class="danger-link" @click="removeQuestion(index)">Удалить</button>
                   </div>
                 </div>
               </template>

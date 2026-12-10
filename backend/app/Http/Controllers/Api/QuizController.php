@@ -9,6 +9,9 @@ use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Http\Requests\QuizRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Http\Resources\QuizResource;
+use App\Models\Quiz;
+use App\Models\QuizAttempt;
+use App\Services\QuizAttemptEvaluator;
 use App\Services\QuizAttemptWriter;
 use App\Services\QuizListReader;
 use App\Services\QuizWriter;
@@ -16,33 +19,29 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\ValidationException;
 
 class QuizController extends Controller
 {
     public function play(Request $request, int $id): QuizPlayResource
     {
-        $quiz = $request->user()->quizzes()->with('questions.options')->findOrFail($id);
-        Gate::authorize('view', $quiz);
+        $quiz = Quiz::query()->with('questions.options')->findOrFail($id);
+        abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
 
         return new QuizPlayResource($quiz);
     }
 
-    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId): JsonResponse
+    public function answer(QuizQuestionAnswerRequest $request, int $id, int $questionId, QuizAttemptEvaluator $evaluator): JsonResponse
     {
-        $quiz = $request->user()->quizzes()->findOrFail($id);
-        Gate::authorize('view', $quiz);
-        $question = $quiz->questions()->findOrFail($questionId);
-        $optionId = $request->validated()['option_id'];
-        if ($optionId !== null && ! $question->options()->whereKey($optionId)->exists()) {
-            throw ValidationException::withMessages([
-                'option_id' => 'Вариант ответа не принадлежит вопросу.',
-            ]);
-        }
+        $quiz = Quiz::query()->findOrFail($id);
+        abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
+        abort_unless($quiz->user_id === $request->user()->id || $quiz->attempts()->where('user_id', $request->user()->id)->exists(), 403, 'Сначала завершите рейтинговое прохождение.');
+        $question = $quiz->questions()->with('options')->findOrFail($questionId);
+        $value = $evaluator->answerValue($quiz->answer_mode, $request->validated());
+        $detail = $evaluator->evaluateQuestion($question, $value);
 
-        $correctOption = $question->options()->where('is_correct', true)->firstOrFail();
-
-        return response()->json(['correct_option_id' => $correctOption->id]);
+        return response()->json($quiz->answer_mode === 'text'
+            ? ['correct_artist' => $detail['correct_artist'], 'is_correct' => $detail['is_correct']]
+            : ['correct_option_id' => $detail['correct_option_id']]);
     }
 
     public function attempt(QuizAttemptRequest $request, int $id, QuizAttemptWriter $writer): JsonResponse
@@ -54,11 +53,18 @@ class QuizController extends Controller
     {
         $quiz = $request->user()->quizzes()->findOrFail($id);
         Gate::authorize('view', $quiz);
-        $attempts = $quiz->attempts()->select(['id', 'score', 'total', 'created_at'])
+        $attempts = $quiz->attempts()->with('user:id,name')
+            ->select(['id', 'user_id', 'score', 'total', 'created_at'])
             ->orderByDesc('created_at')->orderByDesc('id')->paginate(20);
 
         return response()->json([
-            'data' => $attempts->items(),
+            'data' => collect($attempts->items())->map(fn (QuizAttempt $attempt): array => [
+                'id' => $attempt->id,
+                'user_name' => $attempt->user?->name,
+                'score' => $attempt->score,
+                'total' => $attempt->total,
+                'created_at' => $attempt->created_at,
+            ])->values(),
             'meta' => [
                 'quiz_title' => $quiz->title,
                 'current_page' => $attempts->currentPage(),

@@ -8,6 +8,7 @@ use App\Http\Requests\AudioUploadUrlRequest;
 use App\Http\Resources\AudioUploadResource;
 use App\Models\AudioUploadIntent;
 use App\Models\Question;
+use App\Services\RankedQuizPlay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -43,14 +44,17 @@ class AudioController extends Controller
         ]);
     }
 
-    public function playbackUrl(AudioPlaybackUrlRequest $request): JsonResponse
+    public function playbackUrl(AudioPlaybackUrlRequest $request, RankedQuizPlay $play): JsonResponse
     {
         $key = $request->validated()['object_key'];
-        $exists = Question::query()
+        $question = Question::query()->with('quiz')
             ->where('audio_path', $key)
-            ->whereHas('quiz', fn ($query) => $query->where('user_id', $request->user()->id))
-            ->exists();
-        abort_unless($exists, 404);
+            ->whereHas('quiz', fn ($query) => $query
+                ->where(fn ($query) => $query
+                    ->where('user_id', $request->user()->id)
+                    ->orWhere('is_published', true)))
+            ->first();
+        abort_if($question === null || ! $play->canListen($request->user(), $question), 404);
 
         return response()->json([
             'playback_url' => Storage::disk('s3_upload')->temporaryUrl($key, now()->addMinutes(5)),

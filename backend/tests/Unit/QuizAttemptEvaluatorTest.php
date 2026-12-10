@@ -13,6 +13,7 @@ use Illuminate\Translation\ArrayLoader;
 use Illuminate\Translation\Translator;
 use Illuminate\Validation\Factory;
 use Illuminate\Validation\ValidationException;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 class QuizAttemptEvaluatorTest extends TestCase
@@ -115,6 +116,32 @@ class QuizAttemptEvaluatorTest extends TestCase
                 $exception->errors(),
             );
         }
+    }
+
+    #[TestWith(['  ЕЛКА - «ГРУППА» ', true])]
+    #[TestWith(['Ёлка   —  "Группа"', true])]
+    #[TestWith(['Ёклы', false])]
+    #[TestWith(['Ель', false])]
+    #[TestWith(['Ёлки', true])]
+    #[TestWith(['Florest', true])]
+    #[TestWith(['Fores', true])]
+    #[TestWith(['Forets', true])]
+    #[TestWith(['Farest', true])]
+    #[TestWith(['Forast', false])]
+    #[TestWith(['forest band', false])]
+    #[TestWith(['', false])]
+    #[TestWith([null, false])]
+    public function test_text_matching_normalizes_and_allows_one_typo_with_exclusions_first(?string $input, bool $correct): void
+    {
+        $question = $this->question(11, []);
+        $question->text_answer = [
+            'artist' => 'Ёлка—"Группа"',
+            'song_title' => 'Песня',
+            'alternatives' => ['Ёлки', 'Forest', 'Forast'],
+            'excluded' => ['FORAST'],
+        ];
+
+        self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
     }
 
     /**

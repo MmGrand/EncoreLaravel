@@ -2,14 +2,15 @@
 
 namespace App\Services;
 
+use App\Models\Question;
 use App\Models\Quiz;
 use Illuminate\Validation\ValidationException;
 
 class QuizAttemptEvaluator
 {
     /**
-     * @param  array<int, array{question_id: int|string, option_id: int|string|null}>  $answers
-     * @return array{score: int, total: int, details: array<int, array{question_id: int, correct_option_id: int, chosen_option_id: int|null, is_correct: bool}>}
+     * @param  list<array{question_id: int|string, option_id?: int|string|null, answer_text?: string|null}>  $answers
+     * @return array{score: int, total: int, details: list<array>}
      */
     public function evaluate(Quiz $quiz, array $answers): array
     {
@@ -30,32 +31,18 @@ class QuizAttemptEvaluator
         $answersByQuestion = collect($answers)->keyBy(fn (array $answer) => (int) $answer['question_id']);
         $details = [];
         $score = 0;
+        $answerIndices = array_flip($providedQuestionIds);
 
         foreach ($quiz->questions as $question) {
             $answer = $answersByQuestion->get($question->id);
-            $chosenOption = $answer['option_id'] === null
-                ? null
-                : $question->options->firstWhere('id', (int) $answer['option_id']);
-
-            if ($answer['option_id'] !== null && $chosenOption === null) {
-                $answerIndex = array_search($question->id, $providedQuestionIds, true);
-                throw ValidationException::withMessages([
-                    "answers.{$answerIndex}.option_id" => 'Вариант ответа не принадлежит вопросу.',
-                ]);
-            }
-
-            $correctOption = $question->options->firstWhere('is_correct', true);
-            $isCorrect = $chosenOption?->is_correct ?? false;
-            if ($isCorrect) {
+            $prefix = "answers.{$answerIndices[$question->id]}.";
+            $value = $this->answerValue($quiz->answer_mode, $answer, $prefix);
+            $detail = $this->evaluateQuestion($question, $value, $prefix);
+            if ($detail['is_correct']) {
                 $score++;
             }
 
-            $details[] = [
-                'question_id' => $question->id,
-                'correct_option_id' => $correctOption->id,
-                'chosen_option_id' => $chosenOption?->id,
-                'is_correct' => $isCorrect,
-            ];
+            $details[] = $this->resultDetail($question, $detail);
         }
 
         return [
@@ -63,5 +50,115 @@ class QuizAttemptEvaluator
             'total' => count($questionIds),
             'details' => $details,
         ];
+    }
+
+    public function answerValue(string $mode, array $answer, string $prefix = ''): int|string|null
+    {
+        $field = $mode === 'text' ? 'answer_text' : 'option_id';
+        $otherField = $mode === 'text' ? 'option_id' : 'answer_text';
+        if (array_key_exists($otherField, $answer)) {
+            throw ValidationException::withMessages([$prefix.$otherField => 'Поле не соответствует формату ответа квиза.']);
+        }
+        if (! array_key_exists($field, $answer)) {
+            throw ValidationException::withMessages([$prefix.$field => 'Укажите ответ или передайте пустое значение при пропуске.']);
+        }
+
+        return $mode === 'choice' && $answer[$field] !== null ? (int) $answer[$field] : $answer[$field];
+    }
+
+    public function evaluateQuestion(Question $question, int|string|null $value, string $prefix = ''): array
+    {
+        $answer = $question->text_answer;
+        if ($answer !== null) {
+            return [
+                'question_id' => $question->id,
+                'answer_text' => $value,
+                'correct_artist' => $answer['artist'],
+                'is_correct' => $value !== null && $this->matchesArtist((string) $value, $answer),
+            ];
+        }
+
+        $chosen = $value === null ? null : $question->options->firstWhere('id', $value);
+        if ($value !== null && $chosen === null) {
+            throw ValidationException::withMessages([$prefix.'option_id' => 'Вариант ответа не принадлежит вопросу.']);
+        }
+
+        return [
+            'question_id' => $question->id,
+            'correct_option_id' => $question->options->firstWhere('is_correct', true)->id,
+            'chosen_option_id' => $chosen?->id,
+            'is_correct' => $chosen?->is_correct ?? false,
+        ];
+    }
+
+    public function resultDetail(Question $question, array $detail): array
+    {
+        if ($question->text_answer !== null) {
+            $detail['song_title'] = $question->text_answer['song_title'];
+        }
+
+        return $detail;
+    }
+
+    private function matchesArtist(string $input, array $answer): bool
+    {
+        $input = $this->normalizeArtist($input);
+        if ($input === '' || in_array($input, array_map($this->normalizeArtist(...), $answer['excluded']), true)) {
+            return false;
+        }
+
+        foreach ([$answer['artist'], ...$answer['alternatives']] as $name) {
+            $name = $this->normalizeArtist($name);
+            if ($input === $name || (preg_match_all('/[\p{L}\p{N}]/u', $name) >= 5 && $this->isOneEditAway($input, $name))) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function normalizeArtist(string $value): string
+    {
+        $value = strtr(mb_strtolower($value), [
+            'ё' => 'е',
+            '‐' => '-', '‑' => '-', '‒' => '-', '–' => '-', '—' => '-', '−' => '-',
+            '‘' => "'", '’' => "'", 'ʼ' => "'",
+            '“' => '"', '”' => '"', '„' => '"', '«' => '"', '»' => '"',
+        ]);
+        $value = preg_replace('/\s+/u', ' ', $value);
+
+        return trim(preg_replace('/ *- */', '-', $value));
+    }
+
+    private function isOneEditAway(string $input, string $name): bool
+    {
+        $first = mb_str_split($input);
+        $second = mb_str_split($name);
+        if (count($first) > count($second)) {
+            [$first, $second] = [$second, $first];
+        }
+        if (count($second) - count($first) > 1) {
+            return false;
+        }
+
+        $index = 0;
+        while (isset($first[$index]) && $first[$index] === $second[$index]) {
+            $index++;
+        }
+        if (count($first) !== count($second)) {
+            array_splice($second, $index, 1);
+
+            return $first === $second;
+        }
+        if ($index === count($first)) {
+            return false;
+        }
+        if (array_slice($first, $index + 1) === array_slice($second, $index + 1)) {
+            return true;
+        }
+
+        return isset($first[$index + 1])
+            && $first[$index] === $second[$index + 1] && $first[$index + 1] === $second[$index]
+            && array_slice($first, $index + 2) === array_slice($second, $index + 2);
     }
 }

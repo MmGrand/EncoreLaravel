@@ -1,8 +1,10 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import AuthView from '../views/AuthView.vue'
-import DashboardView from '../views/DashboardView.vue'
+import HomeView from '../views/HomeView.vue'
 import QuizListView from '../views/QuizListView.vue'
 import QuizPlayView from '../views/QuizPlayView.vue'
+import QuizCatalogView from '../views/QuizCatalogView.vue'
+import MyQuizAttemptsView from '../views/MyQuizAttemptsView.vue'
 import { useAuthStore } from '../stores/auth'
 
 export const router = createRouter({
@@ -12,6 +14,18 @@ export const router = createRouter({
       path: '/quizzes',
       name: 'quizzes',
       component: QuizListView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/catalog',
+      name: 'quiz-catalog',
+      component: QuizCatalogView,
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/my-attempts',
+      name: 'my-attempts',
+      component: MyQuizAttemptsView,
       meta: { requiresAuth: true },
     },
     {
@@ -39,9 +53,20 @@ export const router = createRouter({
       meta: { requiresAuth: true },
     },
     {
+      path: '/quizzes/:id/leaderboard',
+      name: 'quiz-leaderboard',
+      component: () => import('../views/QuizLeaderboardView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
       path: '/',
       name: 'home',
-      component: DashboardView,
+      component: HomeView,
+    },
+    {
+      path: '/profile/:id',
+      name: 'profile',
+      component: () => import('../views/ProfileView.vue'),
       meta: { requiresAuth: true },
     },
     {
@@ -69,11 +94,15 @@ router.beforeEach(async (to) => {
   const auth = useAuthStore()
 
   if (!auth.initialized) {
-    await auth.loadCurrentUser()
+    try {
+      await auth.loadCurrentUser()
+    } catch (error) {
+      if (to.name !== 'home') throw error
+    }
   }
 
   if (to.meta.requiresAuth && !auth.user) {
-    return { name: 'login' }
+    return { name: 'login', query: { redirect: to.fullPath } }
   }
 
   if (to.meta.guestOnly && auth.user) {

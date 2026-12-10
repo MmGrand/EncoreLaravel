@@ -13,13 +13,16 @@ vi.mock('../components/AudioPlayer.vue', async () => {
   const { defineComponent, h } = await import('vue')
   return {
     default: defineComponent({
-      props: ['savedPath'],
+      props: ['savedPath', 'beforePlay'],
       emits: ['started'],
       setup(props, { emit }) {
         return () => h('button', {
           type: 'button',
           'data-audio-path': props.savedPath,
-          onClick: () => emit('started'),
+          onClick: async () => {
+            if (props.beforePlay) await props.beforePlay()
+            emit('started')
+          },
         }, 'Воспроизвести трек')
       },
     }),
@@ -33,6 +36,8 @@ const quiz = {
   id: 9,
   title: 'Музыка',
   description: null,
+  is_published: false,
+  is_owner: false,
   questions: [
     {
       id: 11,
@@ -76,8 +81,11 @@ async function mount(waitForLoaded = true): Promise<void> {
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
+      { path: '/catalog', name: 'quiz-catalog', component: { template: '<div />' } },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: QuizPlayView },
       { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
+      { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
+      { path: '/my-attempts', name: 'my-attempts', component: { template: '<div />' } },
     ],
   })
   await router.push('/quizzes/9/play')
@@ -106,10 +114,69 @@ afterEach(() => {
 })
 
 describe('quiz player', () => {
+  it('submits the text form after Play and reveals the song only in the result', async () => {
+    const question = { ...quiz.questions[0], options: [], answer_mode: 'text' }
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: { ...quiz, questions: [question] } } })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { correct_artist: 'Depeche Mode', is_correct: true } })
+      .mockResolvedValueOnce({ data: {
+        score: 1, total: 1, is_saved: true, details: [{
+          question_id: 11, answer_text: 'Депеш Мод', correct_artist: 'Depeche Mode',
+          song_title: 'Enjoy the Silence', is_correct: true,
+        }],
+      } })
+    await mount()
+    const input = container.querySelector<HTMLInputElement>('form input')!
+    expect(input.disabled).toBe(true)
+    expect(container.querySelector('input[type="radio"]')).toBeNull()
+    await startAudio()
+    expect(input.disabled).toBe(false)
+    expect(button('Ответить').disabled).toBe(true)
+    input.value = ' Депеш Мод '
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await nextTick()
+    input.form!.requestSubmit(button('Ответить'))
+    await vi.waitFor(() => expect(container.textContent).toContain('Исполнитель: Depeche Mode'))
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { answer_text: 'Депеш Мод' })
+    expect(container.textContent).toContain('Верно!')
+    expect(container.textContent).not.toContain('Enjoy the Silence')
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Песня: Enjoy the Silence'))
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
+      answers: [{ question_id: 11, answer_text: 'Депеш Мод' }], idempotency_key: expect.any(String),
+    })
+  })
+
+  it('switches to training after a ranked result', async () => {
+    vi.mocked(api.get).mockImplementation(async (url) => {
+      if (url === '/quizzes/9/ranked-play') return { data: { status: 'ready', total: 1, question: quiz.questions[0] } }
+      if (vi.mocked(api.get).mock.calls.filter(([path]) => path === '/quizzes/9/play').length === 1) {
+        return { data: { data: { ...quiz, ranked: true, questions: [] } } }
+      }
+      return { data: { data: { ...quiz, ranked: false } } }
+    })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question: quiz.questions[0] } })
+      .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: { score: 1, total: 1, duration_ms: 1000, details: [{ question_id: 11, chosen_option_id: 101, correct_option_id: 101, is_correct: true, duration_ms: 1000 }], questions: quiz.questions, is_saved: true } } })
+    await mount(false)
+    await vi.waitFor(() => expect(container.textContent).toContain('Первый вопрос'))
+    expect(container.textContent).not.toContain('Турнирная таблица')
+    await startAudio()
+    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('input[value="101"]')?.disabled).toBe(false))
+    container.querySelector<HTMLInputElement>('input[value="101"]')!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Посмотреть результат'))
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Пройти ещё раз'))
+    button('Пройти ещё раз').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Воспроизвести трек'))
+    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(true)
+  })
+
   it('only enables answers after playback starts, and locks them again for each new question', async () => {
     vi.mocked(api.post).mockResolvedValue({ data: { correct_option_id: 101 } })
     await mount()
     const option = container.querySelector<HTMLInputElement>('input[type="radio"]')!
+    expect(button('Воспроизвести трек').compareDocumentPosition(option) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
     expect(option.disabled).toBe(true)
     expect(container.textContent).toContain('Включите аудио, чтобы выбрать ответ')
     option.click()
@@ -140,6 +207,7 @@ describe('quiz player', () => {
         data: {
           score: 1,
           total: 2,
+          is_saved: true,
           details: [
             { question_id: 11, correct_option_id: 101, chosen_option_id: 101, is_correct: true },
             { question_id: 12, correct_option_id: 201, chosen_option_id: 202, is_correct: false },
@@ -176,6 +244,9 @@ describe('quiz player', () => {
     }))
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
     expect(container.textContent).toContain('Правильный ответ: Верно')
+    expect(container.textContent).toContain('В историю сохранён ваш первый результат по этому квизу.')
+    expect(container.querySelector('a[href="/my-attempts"]')?.textContent).toContain('Мои прохождения')
+    expect(container.querySelector('a[href^="/quizzes/9/attempts"]')).toBeNull()
   })
 
   it('keeps selected answers when submitting the attempt fails', async () => {
@@ -235,6 +306,7 @@ describe('quiz player', () => {
         data: {
           score: 0,
           total: 2,
+          is_saved: false,
           details: [
             { question_id: 11, correct_option_id: 101, chosen_option_id: null, is_correct: false },
             { question_id: 12, correct_option_id: 201, chosen_option_id: null, is_correct: false },
@@ -281,6 +353,7 @@ describe('quiz player', () => {
       idempotency_key: expect.any(String),
     })
     expect(container.textContent).toContain('Правильных ответов: 0 из 2')
+    expect(container.textContent).toContain('в ней сохранён результат вашего первого прохождения.')
     expect(container.textContent).toContain('Время вышло — ответ не выбран.')
   })
 
