@@ -115,11 +115,16 @@ input[type="range"]::-moz-range-thumb { width: 1rem; height: 1rem; border: 0; bo
 .editor-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
 .option-row { display: flex; flex-wrap: wrap; align-items: center; gap: .7rem; }
 .option-row .input { flex: 1 1 12rem; }
-.waveform { min-height: 120px; border-radius: .8rem; background: var(--surface-input); }
+.waveform { min-height: 120px; overflow: hidden; border-radius: .8rem; background: var(--surface-input); }
+.waveform ::part(region) {
+  box-sizing: border-box;
+  border-inline: 3px solid var(--wave-progress);
+  box-shadow: 0 0 0 100vmax rgb(0 0 0 / 35%);
+  touch-action: pan-y;
+}
 .icon-button { min-width: 2.9rem; padding: .65rem; }
 .audio-player { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; padding: .8rem; border-radius: 1rem; background: var(--surface-raised); }
 .audio-progress { flex: 1 1 8rem; min-width: 5rem; }
-.audio-range-fields { display: flex; flex-wrap: wrap; align-items: end; gap: 1rem; }
 .audio-time-group { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; max-width: 100%; padding: .5rem .6rem; border: 1px solid var(--border); border-radius: .8rem; background: var(--surface-input); }
 .audio-time-field { display: flex; align-items: center; }
 .audio-time-caption { display: block; color: var(--muted); font-size: .65rem; }

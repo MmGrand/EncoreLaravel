@@ -39,8 +39,12 @@ const mocks = vi.hoisted(() => {
     destroy: vi.fn(),
     isPlaying: vi.fn(() => state.playing),
     getCurrentTime: vi.fn(() => state.currentTime),
+    setTime: vi.fn((time: number) => {
+      state.currentTime = time
+      state.events.timeupdate?.(time)
+    }),
     play: vi.fn(async (start: number) => {
-      state.currentTime = start
+      player.setTime(start)
       state.playing = true
       state.events.play?.()
     }),
@@ -75,6 +79,12 @@ async function chooseFile(): Promise<void> {
   await vi.waitFor(() => {
     expect(container.querySelector('button[aria-label="Прослушать фрагмент"]')).not.toBeNull()
   })
+}
+
+function pressSpace(target: EventTarget = document.body, repeat = false): KeyboardEvent {
+  const event = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true, repeat })
+  target.dispatchEvent(event)
+  return event
 }
 
 beforeEach(() => {
@@ -292,7 +302,7 @@ describe('audio preview', () => {
 
     button.click()
     await nextTick()
-    expect(mocks.player.play).toHaveBeenLastCalledWith(0, 20)
+    expect(mocks.player.play).toHaveBeenLastCalledWith(0)
     expect(button.getAttribute('aria-label')).toBe('Пауза')
 
     mocks.state.currentTime = 5
@@ -303,7 +313,7 @@ describe('audio preview', () => {
 
     button.click()
     await nextTick()
-    expect(mocks.player.play).toHaveBeenLastCalledWith(5, 20)
+    expect(mocks.player.play).toHaveBeenLastCalledWith(5)
 
     mocks.state.currentTime = 20
     mocks.state.events.timeupdate?.(20)
@@ -313,7 +323,56 @@ describe('audio preview', () => {
 
     button.click()
     await nextTick()
-    expect(mocks.player.play).toHaveBeenLastCalledWith(0, 20)
+    expect(mocks.player.play).toHaveBeenLastCalledWith(0)
+  })
+
+  it('uses space for preview only when audio is ready and focus is outside controls and dialogs', async () => {
+    expect(pressSpace().defaultPrevented).toBe(false)
+    await chooseFile()
+
+    expect(pressSpace(container.querySelector('.audio-time-input')!).defaultPrevented).toBe(false)
+    expect(pressSpace(container.querySelector('button[aria-keyshortcuts]')!).defaultPrevented).toBe(false)
+    selectFile()
+    await nextTick()
+    const dialog = document.querySelector('dialog[open]')
+    expect(dialog).not.toBeNull()
+    expect(pressSpace().defaultPrevented).toBe(false)
+    dialog?.querySelector<HTMLButtonElement>('button')?.click()
+    await nextTick()
+    expect(mocks.player.play).not.toHaveBeenCalled()
+
+    expect(pressSpace().defaultPrevented).toBe(true)
+    expect(mocks.player.play).toHaveBeenCalledOnce()
+    expect(pressSpace(document.body, true).defaultPrevented).toBe(true)
+    expect(mocks.player.pause).not.toHaveBeenCalled()
+    expect(pressSpace().defaultPrevented).toBe(true)
+    expect(mocks.player.pause).toHaveBeenCalledOnce()
+  })
+
+  it('seeks to the new start during dragging and stops at the new end', async () => {
+    await chooseFile()
+    pressSpace()
+    mocks.region.start = 10.1234
+    mocks.region.end = 30.1234
+    mocks.regionEvents['region-update']?.(mocks.region)
+    await nextTick()
+
+    expect(mocks.player.setTime).toHaveBeenLastCalledWith(10.1234)
+    expect(mocks.player.pause).not.toHaveBeenCalled()
+    expect(container.textContent).toContain('Позиция 00:10.123')
+    mocks.state.events.timeupdate?.(20)
+    expect(mocks.player.pause).not.toHaveBeenCalled()
+    mocks.state.events.timeupdate?.(30.2)
+    expect(mocks.player.pause).toHaveBeenCalledOnce()
+    expect(mocks.player.setTime).toHaveBeenLastCalledWith(30.1234)
+
+    mocks.region.start = 12.5678
+    mocks.region.end = 32.5678
+    mocks.regionEvents['region-update']?.(mocks.region)
+    expect(mocks.player.setTime).toHaveBeenLastCalledWith(12.5678)
+    expect(mocks.player.play).toHaveBeenCalledOnce()
+    pressSpace()
+    expect(mocks.player.play).toHaveBeenLastCalledWith(12.5678)
   })
 
   it('uses the shared volume and keeps it when selecting another file', async () => {
@@ -358,6 +417,7 @@ describe('audio preview', () => {
     await nextTick()
     expect(mocks.region.start).toBe(40)
     expect(mocks.region.end).toBe(60)
+    expect(mocks.player.setTime).toHaveBeenLastCalledWith(40)
   })
 
   it('can pause playback even when a boundary field is invalid', async () => {
