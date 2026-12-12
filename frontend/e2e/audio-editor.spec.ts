@@ -76,7 +76,7 @@ test('previews the moving selection with Space on a narrow screen', async ({ pag
   const wave = page.locator('.waveform')
   const region = wave.locator('[part~="region"]')
   await expect(region).toBeVisible()
-  await page.locator('h3').click()
+  await page.getByRole('heading', { name: 'Аудиофрагмент' }).click()
   await page.keyboard.press('Space')
   await expect(page.getByRole('button', { name: 'Пауза' })).toBeVisible()
 

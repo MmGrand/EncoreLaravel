@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import draggable from 'vuedraggable'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -8,8 +8,10 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import OptionDropdown from '../components/OptionDropdown.vue'
 import QuestionCard from '../components/QuestionCard.vue'
 import { api } from '../lib/api'
+import { SOURCE_AUDIO_ACCEPT } from '../lib/audio'
+import type { AudioTags } from '../lib/audioTags'
 import { useConfirm } from '../lib/confirm'
-import { deleteDraft, newQuestion, prepareQuestion, readDraft, useQuizDraft, writeDraft, type QuizDraft } from '../lib/quizDraft'
+import { deleteDraft, newQuestion, prepareQuestion, readDraft, useQuizDraft, writeDraft, type EditorQuestion, type QuizDraft } from '../lib/quizDraft'
 import { useAuthStore } from '../stores/auth'
 import { useQuizStore, type QuizAnswerMode, type QuizQuestion } from '../stores/quiz'
 
@@ -34,12 +36,14 @@ const saved = ref(false)
 const activeKey = ref<string | null>(null)
 const pendingDraft = ref<QuizDraft | null>(null)
 const draftConflict = ref(false)
-const reorderMessage = ref('')
+const questionListMessage = ref('')
+const sourceFiles = shallowReactive(new Map<string, File>())
 const titleInput = ref<HTMLInputElement | null>(null)
 const descriptionInput = ref<HTMLTextAreaElement | null>(null)
 const errorNotice = ref<HTMLElement | null>(null)
 const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 let quizId: number | undefined
+let starterQuestionKey: string | undefined
 let draftKey = ''
 let timer: ReturnType<typeof setTimeout> | undefined
 let writesInProgress = 0
@@ -114,7 +118,9 @@ onMounted(async () => {
       loading.value = false
     }
   } else {
-    questions.value = [newQuestion()]
+    const starter = newQuestion()
+    starterQuestionKey = starter.key
+    questions.value = [starter]
   }
   draftKey = keyFor(quizId)
   try {
@@ -160,6 +166,53 @@ function addQuestion(): void {
   activeKey.value = item.key
 }
 
+function isBlankStarter(item: EditorQuestion): boolean {
+  const { question, audio, key } = item
+  const answer = question.text_answer
+  return key === starterQuestionKey && !audio && !question.text && !question.audio_path &&
+    question.options.length === 2 &&
+    question.options.every((option, index) => !option.text && option.is_correct === (index === 0)) &&
+    (!answer || (!answer.artist && !answer.song_title && !answer.alternatives.length && !answer.excluded.length))
+}
+
+function importAudio(event: Event): void {
+  if (!(event.target instanceof HTMLInputElement) || questionsLocked.value || saving.value || processing.value) return
+  const files = Array.from(event.target.files ?? [])
+  event.target.value = ''
+  if (!files.length) return
+
+  const imported = files.map((file) => {
+    const item = newQuestion(answerMode.value)
+    item.question.text = 'Кто исполняет эту песню?'
+    item.sourceName = file.name
+    sourceFiles.set(item.key, file)
+    return item
+  })
+  const [first] = questions.value
+  questions.value = questions.value.length === 1 && first && isBlankStarter(first)
+    ? imported
+    : [...questions.value, ...imported]
+  questionListMessage.value = `Добавлено файлов: ${imported.length}.`
+}
+
+function confirmAudio(audio: Blob, sourceName?: string, sourceTags?: AudioTags): void {
+  const item = activeQuestion.value
+  if (!item) return
+  item.audio = audio
+  if (sourceName !== undefined) item.sourceName = sourceName
+  if (sourceTags) item.sourceTags = sourceTags
+  else delete item.sourceTags
+  sourceFiles.delete(item.key)
+}
+
+function cancelAudioReplacement(): void {
+  const item = activeQuestion.value
+  if (!item) return
+  item.audio = null
+  delete item.sourceName
+  delete item.sourceTags
+}
+
 async function returnToList(): Promise<void> {
   if (processing.value) return
   if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно.', 'Вернуться к вопросам')) return
@@ -171,7 +224,10 @@ async function removeQuestion(index: number): Promise<void> {
   const key = questions.value[index]?.key
   if (!key || !await requestConfirmation('Удалить вопрос из квиза?', 'Удалить вопрос')) return
   const currentIndex = questions.value.findIndex((question) => question.key === key)
-  if (currentIndex !== -1) questions.value.splice(currentIndex, 1)
+  if (currentIndex !== -1) {
+    questions.value.splice(currentIndex, 1)
+    sourceFiles.delete(key)
+  }
 }
 
 async function moveQuestion(index: number, direction: -1 | 1): Promise<void> {
@@ -181,7 +237,7 @@ async function moveQuestion(index: number, direction: -1 | 1): Promise<void> {
   const item = questions.value.splice(index, 1)[0]
   if (item) {
     questions.value.splice(target, 0, item)
-    reorderMessage.value = `Вопрос перемещён на позицию ${target + 1}.`
+    questionListMessage.value = `Вопрос перемещён на позицию ${target + 1}.`
     await nextTick()
     if (handle instanceof HTMLElement && handle.isConnected) handle.focus()
   }
@@ -310,7 +366,7 @@ async function save(): Promise<void> {
 }
 
 function beforeUnload(event: BeforeUnloadEvent): void {
-  if (audioDirty.value || processing.value || saving.value || pendingWrite || writesInProgress > 0 || draftError.value) {
+  if (sourceFiles.size || audioDirty.value || processing.value || saving.value || pendingWrite || writesInProgress > 0 || draftError.value) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -321,7 +377,12 @@ onBeforeRouteLeave(async () => {
     error.value = 'Дождитесь окончания обработки или сохранения.'
     return false
   }
-  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно.', 'Покинуть редактор')) return false
+  if (sourceFiles.size || audioDirty.value) {
+    const message = sourceFiles.size
+      ? 'После выхода файлы для неподтверждённых фрагментов придётся выбрать повторно.'
+      : 'Неподтверждённое выделение аудио будет потеряно.'
+    if (!await requestConfirmation(message, 'Покинуть редактор')) return false
+  }
   await flushDraft()
   if (draftError.value && !await requestConfirmation('Черновик не удалось сохранить. При выходе изменения будут потеряны.', 'Покинуть редактор')) return false
   return true
@@ -331,6 +392,7 @@ onMounted(() => window.addEventListener('beforeunload', beforeUnload))
 onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload)
   clearTimeout(timer)
+  sourceFiles.clear()
 })
 </script>
 
@@ -341,10 +403,12 @@ onBeforeUnmount(() => {
       { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
       { label: activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' },
     ]" />
-    <div>
-      <button v-if="activeQuestion" type="button" class="text-link text-sm" @click="returnToList">← К вопросам</button>
-      <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
-      <p class="page-description">{{ activeQuestion ? 'Настройте вопрос, аудиофрагмент и ответ.' : 'Настройте квиз и добавьте музыкальные вопросы.' }}</p>
+    <div class="page-heading">
+      <div>
+        <h1 class="page-title">{{ activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' }}</h1>
+        <p v-if="!activeQuestion" class="page-description">Настройте квиз и добавьте музыкальные вопросы.</p>
+      </div>
+      <button v-if="activeQuestion" type="button" class="text-link text-sm" :disabled="processing" @click="returnToList">К вопросам</button>
     </div>
     <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
     <p v-if="error" id="quiz-editor-error" ref="errorNotice" role="alert" tabindex="-1" class="notice notice-error">{{ error }}</p>
@@ -361,15 +425,16 @@ onBeforeUnmount(() => {
       </div>
     </div>
     <p v-if="questionsLocked" class="notice">Рейтинговое прохождение уже началось. Можно изменить название и описание квиза.</p>
-    <p v-else-if="quizId" class="muted">После начала первого рейтингового прохождения формат ответа, вопросы и аудио будут заблокированы.</p>
+    <p v-else-if="quizId && !activeQuestion" class="muted">После начала первого рейтингового прохождения формат ответа, вопросы и аудио будут заблокированы.</p>
     <form v-if="ready" class="space-y-6" novalidate @submit.prevent="!activeQuestion && save()">
       <fieldset :disabled="saving || processing" class="space-y-6">
         <template v-if="activeQuestion">
           <QuestionCard :key="activeQuestion.key" :question="activeQuestion.question" :number="activeIndex + 1"
             :audio="activeQuestion.audio" :answer-mode="answerMode" :disabled="saving || processing || questionsLocked"
-            @prepared="activeQuestion.audio = $event" @cancel-replacement="activeQuestion.audio = null"
+            :source-file="sourceFiles.get(activeQuestion.key)" :source-name="activeQuestion.sourceName"
+            :source-tags="activeQuestion.sourceTags"
+            @prepared="confirmAudio" @cancel-replacement="cancelAudioReplacement"
             @processing="processing = $event" @dirty="audioDirty = $event" />
-          <button type="button" class="button button-secondary" @click="returnToList">К вопросам</button>
         </template>
         <template v-else>
           <div class="panel space-y-5">
@@ -387,14 +452,24 @@ onBeforeUnmount(() => {
               @select="answerMode = $event" />
           </div>
           <div class="panel space-y-4">
-            <div class="page-heading">
+            <div class="space-y-3">
               <h2 class="section-title">Вопросы</h2>
-              <button type="button" class="button button-secondary" :disabled="questionsLocked" @click="addQuestion">Добавить вопрос</button>
+              <p v-if="!questionsLocked" id="quiz-audio-import-help" class="muted max-w-prose text-sm">
+                Из каждого выбранного файла получится заготовка вопроса. Откройте её, чтобы выбрать фрагмент и заполнить ответ.
+              </p>
+              <div class="editor-actions">
+                <label v-if="!questionsLocked" class="button button-secondary w-full cursor-pointer sm:w-auto">
+                  Создать вопросы из аудио
+                  <input class="sr-only" type="file" multiple aria-describedby="quiz-audio-import-help"
+                    :accept="SOURCE_AUDIO_ACCEPT" @change="importAudio" />
+                </label>
+                <button type="button" class="button button-secondary w-full sm:w-auto" :disabled="questionsLocked" @click="addQuestion">Добавить вопрос вручную</button>
+              </div>
             </div>
             <p v-if="!questions.length" class="muted">Вопросов пока нет.</p>
-            <p v-else-if="!questionsLocked" class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
+            <p v-else-if="!questionsLocked && questions.length > 1" class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
             <draggable v-model="questions" item-key="key" handle=".question-drag-handle" :animation="150"
-              :disabled="saving || processing || questionsLocked" class="space-y-3" @end="reorderMessage = 'Порядок вопросов изменён.'">
+              :disabled="saving || processing || questionsLocked" class="space-y-3" @end="questionListMessage = 'Порядок вопросов изменён.'">
               <template #item="{ element, index }">
                 <div class="panel-raised question-row">
                   <button type="button" class="question-drag-handle"
@@ -405,6 +480,10 @@ onBeforeUnmount(() => {
                   <div class="question-summary">
                     <p class="eyebrow">Вопрос {{ index + 1 }}</p>
                     <p class="mt-1">{{ element.question.text || 'Новый вопрос' }}</p>
+                    <p v-if="element.sourceName" class="muted mt-1 text-sm">
+                      {{ element.audio ? 'Фрагмент подтверждён' :
+                        sourceFiles.has(element.key) ? 'Фрагмент не подтверждён' : 'Выберите файл повторно' }}
+                    </p>
                   </div>
                   <div class="editor-actions">
                     <button type="button" class="text-link" @click="activeKey = element.key">{{ questionsLocked ? 'Посмотреть' : 'Редактировать' }}</button>
@@ -413,7 +492,7 @@ onBeforeUnmount(() => {
                 </div>
               </template>
             </draggable>
-            <p class="sr-only" role="status">{{ reorderMessage }}</p>
+            <p class="sr-only" role="status">{{ questionListMessage }}</p>
           </div>
           <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
         </template>

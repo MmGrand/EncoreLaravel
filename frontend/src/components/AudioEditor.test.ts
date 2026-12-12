@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => {
   }
   const readAudioDuration = vi.fn<(file: File, signal: AbortSignal) => Promise<number>>()
   const prepared = vi.fn<(audio: Blob) => void>()
+  const fileSelected = vi.fn<(name: string) => void>()
   const region = {
     id: 'selection', start: 0, end: 20,
     setOptions: vi.fn((options: { start: number; end: number }) => {
@@ -53,7 +54,7 @@ const mocks = vi.hoisted(() => {
       state.events.pause?.()
     }),
   }
-  return { state, region, regionEvents, regions, player, readAudioDuration, prepared }
+  return { state, region, regionEvents, regions, player, readAudioDuration, prepared, fileSelected }
 })
 
 vi.mock('wavesurfer.js', () => ({ default: { create: () => mocks.player } }))
@@ -111,7 +112,7 @@ beforeEach(() => {
   vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
   container = document.createElement('div')
   document.body.appendChild(container)
-  app = createApp(AudioEditor, { onPrepared: mocks.prepared })
+  app = createApp(AudioEditor, { onPrepared: mocks.prepared, onFileSelected: mocks.fileSelected })
   app.use(pinia)
   app.mount(container)
 })
@@ -124,6 +125,22 @@ afterEach(() => {
 })
 
 describe('audio preview', () => {
+  it('tries the supplied source on open and can load a replacement after an error', async () => {
+    const source = new File(['damaged'], 'damaged.wav', { type: 'audio/wav' })
+    mocks.readAudioDuration.mockRejectedValueOnce(new Error('Не удалось определить длительность аудиофайла.'))
+    app.unmount()
+    app = createApp(AudioEditor, { initialFile: source })
+    app.use(createPinia())
+    app.mount(container)
+
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('Не удалось определить длительность'))
+    expect(mocks.readAudioDuration).toHaveBeenCalledWith(source, expect.any(AbortSignal))
+    expect(mocks.player.load).not.toHaveBeenCalled()
+    await chooseFile()
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    expect(mocks.player.load).toHaveBeenCalledOnce()
+  })
+
   it('keeps the existing selection when replacing the file is cancelled', async () => {
     await chooseFile()
     selectFile()
@@ -133,6 +150,7 @@ describe('audio preview', () => {
     await nextTick()
     expect(mocks.player.destroy).not.toHaveBeenCalled()
     expect(mocks.readAudioDuration).toHaveBeenCalledTimes(1)
+    expect(mocks.fileSelected).toHaveBeenCalledExactlyOnceWith('audio.wav')
     expect(container.querySelector('button[aria-label="Прослушать фрагмент"]')).not.toBeNull()
   })
 
