@@ -15,13 +15,33 @@ vi.mock('../lib/api', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
 }))
 vi.mock('../components/AudioEditor.vue', async () => {
-  const { defineComponent, h } = await import('vue')
+  const { defineComponent, h, onMounted } = await import('vue')
+  const tags = new Map([
+    ['Artist - Track.wav', { artist: 'Tagged artist', title: 'Tagged song' }],
+    ['first.wav', { artist: 'Other artist', title: 'Song from tags' }],
+    ['second.wav', { artist: 'Artist without a title' }],
+  ])
   return {
     default: defineComponent({
-      emits: ['prepared', 'processing', 'dirty'],
-      setup(_, { emit }) {
-        return () => h('div', [
-          h('button', { type: 'button', onClick: () => emit('prepared', new Blob(['wav'], { type: 'audio/wav' })) }, 'Подготовить аудио'),
+      props: { initialFile: File },
+      emits: ['prepared', 'fileSelected', 'tagsRead', 'processing', 'dirty'],
+      setup(props, { emit }) {
+        function selectFile(file: File): void {
+          emit('fileSelected', file.name)
+          emit('tagsRead', tags.get(file.name) ?? null)
+        }
+        onMounted(() => {
+          if (props.initialFile) selectFile(props.initialFile)
+        })
+        return () => h('div', { 'data-audio-editor': '', 'data-source': props.initialFile?.name }, [
+          h('input', { type: 'file', onChange: (event: Event) => {
+            if (!(event.target instanceof HTMLInputElement)) return
+            const file = event.target.files?.[0]
+            if (file) selectFile(file)
+          } }),
+          props.initialFile?.name === 'damaged.wav'
+            ? h('p', { role: 'alert' }, 'Не удалось определить длительность аудиофайла.')
+            : h('button', { type: 'button', onClick: () => emit('prepared', new Blob(['wav'], { type: 'audio/wav' })) }, 'Подготовить аудио'),
           h('button', { type: 'button', onClick: () => emit('processing', true) }, 'Начать обработку'),
           h('button', { type: 'button', onClick: () => emit('processing', false) }, 'Завершить обработку'),
           h('button', { type: 'button', onClick: () => emit('dirty', true) }, 'Изменить выделение'),
@@ -51,6 +71,31 @@ async function chooseAnswerMode(label: string): Promise<void> {
 async function setValue(element: HTMLInputElement | HTMLTextAreaElement, value: string): Promise<void> {
   element.value = value
   element.dispatchEvent(new Event('input', { bubbles: true }))
+  await nextTick()
+}
+
+async function selectAudio(input: HTMLInputElement, ...names: string[]): Promise<void> {
+  const files = new DataTransfer()
+  for (const name of names) files.items.add(new File(['audio'], name, { type: 'audio/wav' }))
+  input.files = files.files
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+  await nextTick()
+}
+
+function importAudio(...names: string[]): Promise<void> {
+  return selectAudio(container.querySelector<HTMLInputElement>('input[type="file"][multiple]')!, ...names)
+}
+
+function questionRow(index: number): HTMLElement {
+  return container.querySelectorAll<HTMLElement>('.question-row')[index]!
+}
+
+function displayedSourceName(): string | null | undefined {
+  return container.querySelector('article dl dd')?.textContent
+}
+
+async function openQuestion(index: number): Promise<void> {
+  questionRow(index).querySelectorAll('button')[1]!.click()
   await nextTick()
 }
 
@@ -117,7 +162,7 @@ describe('quiz editor', () => {
     await nextTick()
     document.querySelector<HTMLButtonElement>('dialog button')!.click()
     await nextTick()
-    expect(container.textContent).toContain('Настройте вопрос, аудиофрагмент')
+    expect(container.querySelector('h1')?.textContent).toBe('Вопрос 1')
     button('К вопросам').click()
     await nextTick()
     document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
@@ -197,6 +242,123 @@ describe('quiz editor', () => {
     expect(api.post).not.toHaveBeenCalled()
   })
 
+  it('creates choice questions in file order and lets the author continue past a damaged file', async () => {
+    await mount()
+    const fileInput = container.querySelector<HTMLInputElement>('input[type="file"][multiple]')!
+    expect(fileInput.labels?.[0]?.textContent?.trim()).toBe('Создать вопросы из аудио')
+    const helpId = fileInput.getAttribute('aria-describedby')
+    expect(container.querySelector(`#${helpId}`)?.textContent).toContain('Из каждого выбранного файла получится заготовка вопроса')
+    await setValue(container.querySelector('input[maxlength="255"]')!, 'Музыка')
+    await importAudio('damaged.wav', 'good.wav')
+    expect(container.querySelectorAll('.question-row')).toHaveLength(2)
+    expect(questionRow(0).textContent).toContain('Кто исполняет эту песню?')
+    expect(container.querySelector('form')?.textContent).not.toContain('.wav')
+    expect(container.querySelector('[data-audio-editor]')).toBeNull()
+
+    button('Сохранить квиз').click()
+    await nextTick()
+    expect(container.textContent).toContain('Проверьте вопрос 1')
+    expect(displayedSourceName()).toBe('damaged.wav')
+    expect(container.querySelector('article [role="alert"]')?.textContent).toContain('Не удалось определить длительность')
+    expect(api.post).not.toHaveBeenCalled()
+
+    button('К вопросам').click()
+    await nextTick()
+    await openQuestion(1)
+    expect(container.querySelector('[data-source="good.wav"]')).not.toBeNull()
+    button('Подготовить аудио').click()
+    await nextTick()
+    expect(container.querySelector('[data-audio-editor]')).toBeNull()
+    expect(displayedSourceName()).toBe('good.wav')
+    expect(container.querySelector<HTMLInputElement>('input[aria-label="Вариант 1"]')?.value).toBe('')
+    await setValue(container.querySelector('input[aria-label="Вариант 1"]')!, 'Исполнитель')
+    await setValue(container.querySelector('input[aria-label="Вариант 2"]')!, 'Другой исполнитель')
+    button('К вопросам').click()
+    await nextTick()
+    expect(questionRow(1).textContent).toContain('Фрагмент подтверждён')
+
+    questionRow(0).querySelector<HTMLButtonElement>('.danger-link')!.click()
+    await nextTick()
+    document.querySelectorAll<HTMLButtonElement>('dialog button')[1]!.click()
+    await vi.waitFor(() => expect(container.querySelectorAll('.question-row')).toHaveLength(1))
+    expect(questionRow(0).textContent).toContain('Фрагмент подтверждён')
+    const unload = new Event('beforeunload', { cancelable: true })
+    await vi.waitFor(async () => expect((await readDraft('1:quiz:new'))?.questions).toHaveLength(1))
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(false)
+  })
+
+  it('appends a batch without losing an edited question and creates text answer fields', async () => {
+    await mount()
+    await chooseAnswerMode('Ввод исполнителя')
+    await openQuestion(0)
+    await setValue(container.querySelector('article textarea')!, 'Существующий вопрос')
+    button('К вопросам').click()
+    await nextTick()
+    await importAudio('first.wav', 'second.wav')
+    expect(container.querySelectorAll('.question-row')).toHaveLength(3)
+    expect(questionRow(0).textContent).toContain('Существующий вопрос')
+    await openQuestion(1)
+    expect(displayedSourceName()).toBe('first.wav')
+    expect(container.querySelector('article textarea')).toHaveProperty('value', 'Кто исполняет эту песню?')
+    expect(container.querySelector('article fieldset input')).toHaveProperty('value', '')
+    expect(container.querySelector('input[aria-label="Вариант 1"]')).toBeNull()
+    const [artist, title] = container.querySelectorAll<HTMLInputElement>('article fieldset input')
+    await setValue(artist!, 'Авторский ответ')
+    button('Подставить из тегов').click()
+    await nextTick()
+    expect(artist?.value).toBe('Авторский ответ')
+    expect(title?.value).toBe('Song from tags')
+    button('Подготовить аудио').click()
+    await nextTick()
+    expect(container.querySelector('article')?.textContent).toContain('Song from tags')
+    button('К вопросам').click()
+    await nextTick()
+    await openQuestion(2)
+    button('Подставить из тегов').click()
+    await nextTick()
+    const [nextArtist, nextTitle] = container.querySelectorAll<HTMLInputElement>('article fieldset input')
+    expect(nextArtist?.value).toBe('Artist without a title')
+    expect(nextTitle?.value).toBe('')
+  })
+
+  it('warns about pending sources and only restores names, answers and prepared audio', async () => {
+    await mount()
+    await importAudio('ready.wav', 'pending.wav')
+    await openQuestion(0)
+    await setValue(container.querySelector('input[aria-label="Вариант 1"]')!, 'Исполнитель')
+    button('Подготовить аудио').click()
+    await nextTick()
+    button('К вопросам').click()
+    await nextTick()
+    await vi.waitFor(async () => expect((await readDraft('1:quiz:new'))?.questions[0]?.audio).toBeInstanceOf(Blob))
+
+    const unload = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(unload)
+    expect(unload.defaultPrevented).toBe(true)
+    const navigation = router.push('/quizzes')
+    await vi.waitFor(() => expect(document.querySelector('dialog')?.textContent).toContain('придётся выбрать повторно'))
+    document.querySelector<HTMLButtonElement>('dialog button')!.click()
+    await navigation
+    await openQuestion(1)
+    expect(container.querySelector('[data-source="pending.wav"]')).not.toBeNull()
+
+    app.unmount()
+    container.remove()
+    await mount()
+    button('Восстановить').click()
+    await nextTick()
+    expect(questionRow(0).textContent).toContain('Фрагмент подтверждён')
+    expect(questionRow(1).textContent).toContain('Выберите файл повторно')
+    await openQuestion(1)
+    expect(container.querySelector('[data-audio-editor]')?.hasAttribute('data-source')).toBe(false)
+    button('К вопросам').click()
+    await nextTick()
+    await openQuestion(0)
+    expect(container.querySelector('input[aria-label="Вариант 1"]')).toHaveProperty('value', 'Исполнитель')
+    expect(displayedSourceName()).toBe('ready.wav')
+  })
+
   it('uploads prepared audio and saves the ordered questions', async () => {
     await mount()
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
@@ -226,16 +388,35 @@ describe('quiz editor', () => {
     expect(await readDraft('1:quiz:new')).toBeUndefined()
   })
 
-  it('restores a draft with its prepared audio after remounting', async () => {
+  it('shows the manually selected filename before and after preparation and restores it from the draft', async () => {
     await mount()
     await setValue(container.querySelector('input[maxlength="255"]')!, 'Черновик')
     button('Редактировать').click()
     await nextTick()
     await setValue(container.querySelector('article textarea')!, 'Несохранённый вопрос')
+    await selectAudio(container.querySelector('article input[type="file"]')!, 'Artist - Track.wav')
+    expect(displayedSourceName()).toBe('Artist - Track.wav')
+    expect(container.querySelector('article')?.textContent).toContain('Tagged artist')
+    expect(container.querySelector('article')?.textContent).toContain('Tagged song')
+    expect(container.querySelector('article')?.textContent).not.toContain('Подставить из тегов')
     button('Подготовить аудио').click()
+    await nextTick()
+    expect(displayedSourceName()).toBe('Artist - Track.wav')
+    button('Заменить').click()
+    await nextTick()
+    await selectAudio(container.querySelector('article input[type="file"]')!, 'Unused replacement.wav')
+    expect(displayedSourceName()).toBe('Unused replacement.wav')
+    expect(container.querySelector('article')?.textContent).not.toContain('Tagged artist')
+    button('Отменить выбор файла').click()
+    await nextTick()
+    expect(displayedSourceName()).toBe('Artist - Track.wav')
+    expect(container.querySelector('article')?.textContent).toContain('Tagged artist')
     await vi.waitFor(async () => {
       expect(container.textContent).not.toContain('Не удалось сохранить черновик')
-      expect((await readDraft('1:quiz:new'))?.questions[0]?.audio).toBeInstanceOf(Blob)
+      const saved = (await readDraft('1:quiz:new'))?.questions[0]
+      expect(saved?.audio).toBeInstanceOf(Blob)
+      expect(saved?.sourceName).toBe('Artist - Track.wav')
+      expect(saved?.sourceTags).toEqual({ artist: 'Tagged artist', title: 'Tagged song' })
     })
     app.unmount()
     container.remove()
@@ -245,6 +426,9 @@ describe('quiz editor', () => {
     await nextTick()
     expect(container.textContent).toContain('Несохранённый вопрос')
     expect(container.querySelector<HTMLInputElement>('input[maxlength="255"]')?.value).toBe('Черновик')
+    await openQuestion(0)
+    expect(displayedSourceName()).toBe('Artist - Track.wav')
+    expect(container.querySelector('article')?.textContent).toContain('Tagged song')
   })
 
   it('restores a legacy draft with the choice format', async () => {
@@ -321,6 +505,7 @@ describe('quiz editor', () => {
     expect(format?.textContent).toContain('Ввод исполнителя')
     expect(format?.textContent).toContain('Заблокировано')
     expect(container.querySelector('summary')).toBeNull()
+    expect(container.querySelector('input[type="file"][multiple]')).toBeNull()
   })
 
   it('moves questions with the keyboard on the drag handle', async () => {
@@ -330,7 +515,7 @@ describe('quiz editor', () => {
     await setValue(container.querySelector('article textarea')!, 'Первый')
     button('К вопросам').click()
     await nextTick()
-    button('Добавить вопрос').click()
+    button('Добавить вопрос вручную').click()
     await nextTick()
     await setValue(container.querySelector('article textarea')!, 'Второй')
     button('К вопросам').click()
@@ -357,12 +542,16 @@ describe('quiz editor', () => {
     await nextTick()
     button('Заменить').click()
     await nextTick()
+    await selectAudio(container.querySelector('article input[type="file"]')!, 'replacement.wav')
     button('Подготовить аудио').click()
     await nextTick()
     expect(container.textContent).toContain('Новый фрагмент будет сохранён')
+    expect(displayedSourceName()).toBe('replacement.wav')
     button('Отменить замену').click()
     await nextTick()
-    expect(container.textContent).toContain('Сохранённый фрагмент')
+    expect(container.querySelector('.audio-player')).not.toBeNull()
+    expect(container.textContent).not.toContain('Новый фрагмент будет сохранён вместе с квизом.')
+    expect(container.querySelector('article')?.textContent).not.toContain('replacement.wav')
     button('К вопросам').click()
     await nextTick()
     await vi.waitFor(async () => expect((await readDraft('1:quiz:8'))?.questions[0]?.question.audio_path).toBe('quiz-audio/original.wav'))
@@ -375,13 +564,12 @@ describe('quiz editor', () => {
     expect(container.textContent).toContain('Восстановление изменений не гарантировано')
   })
 
-  it('keeps the prepared audio in the draft when upload fails', async () => {
+  it('keeps the prepared audio from a batch and can save it after an upload error', async () => {
     await mount()
-    vi.mocked(api.post).mockRejectedValue(new Error('offline'))
+    vi.mocked(api.post).mockRejectedValueOnce(new Error('offline'))
     await setValue(container.querySelector('input[maxlength="255"]')!, 'Музыка')
-    button('Редактировать').click()
-    await nextTick()
-    await setValue(container.querySelector('article textarea')!, 'Вопрос')
+    await importAudio('first.wav')
+    await openQuestion(0)
     await setValue(container.querySelector('input[aria-label="Вариант 1"]')!, 'Да')
     await setValue(container.querySelector('input[aria-label="Вариант 2"]')!, 'Нет')
     button('Подготовить аудио').click()
@@ -391,6 +579,20 @@ describe('quiz editor', () => {
     button('Сохранить квиз').click()
     await vi.waitFor(() => expect(container.textContent).toContain('Не удалось загрузить аудио вопроса 1'))
     expect((await readDraft('1:quiz:new'))?.questions[0]?.audio).toBeInstanceOf(Blob)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true }))
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { data: { upload_url: 'https://storage.test/audio', object_key: 'audio/new.wav', headers: {} } } })
+      .mockResolvedValueOnce({ data: { data: { id: 7, title: 'Музыка', description: null, is_published: false, questions: [] } } })
+    button('К вопросам').click()
+    await nextTick()
+    button('Сохранить квиз').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Квиз сохранён'))
+    expect(api.post).toHaveBeenLastCalledWith('/quizzes', {
+      title: 'Музыка', description: null, answer_mode: 'choice',
+      questions: [{ text: 'Кто исполняет эту песню?', audio_path: 'audio/new.wav', options: [
+        { text: 'Да', is_correct: true }, { text: 'Нет', is_correct: false },
+      ] }],
+    })
   })
 
   it('warns when a restored draft was based on an older server version', async () => {

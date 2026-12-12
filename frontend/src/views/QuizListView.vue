@@ -33,7 +33,7 @@ const sortOptions: { value: QuizSort; label: string }[] = [
 ]
 const page = ref(1)
 const result = ref<QuizListPage | null>(null)
-const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 let generation = 0
 let searchTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -95,7 +95,7 @@ onBeforeUnmount(() => {
 })
 
 async function remove(id: number): Promise<void> {
-  if (!await requestConfirmation('Удалить квиз, все его вопросы и историю прохождений?')) return
+  if (!await requestConfirmation('Удалить квиз, все его вопросы и историю прохождений?', 'Удалить квиз')) return
   deleting.value = id
   error.value = ''
   try {
@@ -156,7 +156,7 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
 
 <template>
   <section class="page-stack">
-    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <ConfirmDialog v-if="confirmation" v-bind="confirmation" @resolve="finishConfirm" />
     <div class="page-heading">
       <div>
         <Breadcrumbs :items="[{ label: 'Мои квизы' }]" />

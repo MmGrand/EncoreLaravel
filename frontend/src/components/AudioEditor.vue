@@ -10,13 +10,18 @@ import {
   MAX_FRAGMENT_SIZE_BYTES,
   MAX_SOURCE_SIZE_BYTES,
   readAudioDuration,
+  SOURCE_AUDIO_ACCEPT,
   validateSourceFile,
 } from '../lib/audio'
+import { readAudioTags, type AudioTags } from '../lib/audioTags'
 import { useSoundStore } from '../stores/sound'
 import VolumeControl from './VolumeControl.vue'
 
+const props = defineProps<{ initialFile?: File }>()
 const emit = defineEmits<{
   prepared: [audio: Blob]
+  fileSelected: [name: string]
+  tagsRead: [tags: AudioTags | null]
   processing: [active: boolean]
   dirty: [active: boolean]
 }>()
@@ -31,7 +36,7 @@ const startText = ref('00:00.0')
 const endText = ref('00:00.0')
 const playbackTime = ref('00:00.0')
 const rangeError = ref('')
-const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 let wavesurfer: WaveSurfer | null = null
 let selection: Region | null = null
 let selectionStart = 0
@@ -68,11 +73,16 @@ async function onFileChange(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
   input.value = ''
-  if (isReady.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (isReady.value && !await requestConfirmation('При замене файла неподтверждённое выделение аудио будет потеряно.', 'Заменить файл')) return
+  await loadFile(file)
+}
+
+async function loadFile(file: File): Promise<void> {
   if (disposed) return
 
   errorMessage.value = ''
   cleanupPlayer()
+  emit('fileSelected', file.name)
   if (file.size > MAX_SOURCE_SIZE_BYTES) {
     errorMessage.value = 'Исходный файл больше 100 MiB.'
     return
@@ -101,6 +111,7 @@ async function onFileChange(event: Event): Promise<void> {
       return
     }
 
+    const tags = readAudioTags(file)
     objectUrl = URL.createObjectURL(file)
     audioContext = new AudioContext()
     const decoded = await file.arrayBuffer()
@@ -137,7 +148,9 @@ async function onFileChange(event: Event): Promise<void> {
     const regions = wavesurfer.registerPlugin(RegionsPlugin.create())
 
     await wavesurfer.load(objectUrl)
+    const sourceTags = await tags
     if (disposed) return
+    emit('tagsRead', sourceTags)
 
     selection = regions.addRegion({
       start: 0,
@@ -312,7 +325,10 @@ function prepareFragment(): void {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onPlaybackShortcut))
+onMounted(() => {
+  window.addEventListener('keydown', onPlaybackShortcut)
+  if (props.initialFile) void loadFile(props.initialFile)
+})
 
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onPlaybackShortcut)
@@ -323,12 +339,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="panel-raised">
-    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+  <section class="panel">
+    <ConfirmDialog v-if="confirmation" v-bind="confirmation" @resolve="finishConfirm" />
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h3 class="section-title">Аудиофрагмент</h3>
-        <p class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от 20 секунд до 5 минут.</p>
+        <h2 class="section-title">Аудиофрагмент</h2>
+        <p v-if="!isReady && !isProcessing" class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от 20 секунд до 5 минут.</p>
       </div>
       <label class="button button-secondary cursor-pointer">
         Выбрать файл
@@ -336,7 +352,7 @@ onBeforeUnmount(() => {
           class="sr-only"
           type="file"
           :disabled="isProcessing"
-          accept=".mp3,.wav,.m4a,.aac,.webm,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/webm,audio/ogg"
+          :accept="SOURCE_AUDIO_ACCEPT"
           @change="onFileChange"
         />
       </label>

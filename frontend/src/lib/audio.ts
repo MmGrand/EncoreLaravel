@@ -2,6 +2,7 @@ export const MAX_SOURCE_SIZE_BYTES = 100 * 1024 * 1024
 export const MAX_SOURCE_DURATION_SECONDS = 5 * 60
 export const FRAGMENT_DURATION_SECONDS = 20
 export const MAX_FRAGMENT_SIZE_BYTES = 15 * 1024 * 1024
+export const SOURCE_AUDIO_ACCEPT = '.mp3,.wav,.m4a,.aac,.webm,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/webm,audio/ogg'
 
 export function readAudioDuration(file: File, signal: AbortSignal): Promise<number> {
   return new Promise((resolve, reject) => {
