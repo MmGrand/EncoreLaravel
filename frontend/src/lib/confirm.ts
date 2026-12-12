@@ -1,22 +1,22 @@
-import { onBeforeUnmount, ref } from 'vue'
+import { onBeforeUnmount, shallowRef } from 'vue'
 
 export function useConfirm() {
-  const message = ref('')
+  const confirmation = shallowRef<{ message: string; confirmLabel: string } | null>(null)
   let resolve: ((confirmed: boolean) => void) | undefined
 
   function finish(confirmed: boolean): void {
     const pending = resolve
     resolve = undefined
-    message.value = ''
+    confirmation.value = null
     pending?.(confirmed)
   }
 
-  function requestConfirmation(messageText: string): Promise<boolean> {
+  function requestConfirmation(message: string, confirmLabel: string): Promise<boolean> {
     if (resolve) return Promise.resolve(false)
-    message.value = messageText
+    confirmation.value = { message, confirmLabel }
     return new Promise((done) => { resolve = done })
   }
 
   onBeforeUnmount(() => finish(false))
-  return { message, requestConfirmation, finish }
+  return { confirmation, requestConfirmation, finish }
 }

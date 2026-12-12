@@ -31,7 +31,7 @@ const startText = ref('00:00.0')
 const endText = ref('00:00.0')
 const playbackTime = ref('00:00.0')
 const rangeError = ref('')
-const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 let wavesurfer: WaveSurfer | null = null
 let selection: Region | null = null
 let selectionStart = 0
@@ -68,7 +68,7 @@ async function onFileChange(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
   input.value = ''
-  if (isReady.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (isReady.value && !await requestConfirmation('При замене файла неподтверждённое выделение аудио будет потеряно.', 'Заменить файл')) return
   if (disposed) return
 
   errorMessage.value = ''
@@ -324,7 +324,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="panel-raised">
-    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <ConfirmDialog v-if="confirmation" v-bind="confirmation" @resolve="finishConfirm" />
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h3 class="section-title">Аудиофрагмент</h3>

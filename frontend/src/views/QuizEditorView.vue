@@ -38,7 +38,7 @@ const reorderMessage = ref('')
 const titleInput = ref<HTMLInputElement | null>(null)
 const descriptionInput = ref<HTMLTextAreaElement | null>(null)
 const errorNotice = ref<HTMLElement | null>(null)
-const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 let quizId: number | undefined
 let draftKey = ''
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -162,14 +162,14 @@ function addQuestion(): void {
 
 async function returnToList(): Promise<void> {
   if (processing.value) return
-  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно.', 'Вернуться к вопросам')) return
   audioDirty.value = false
   activeKey.value = null
 }
 
 async function removeQuestion(index: number): Promise<void> {
   const key = questions.value[index]?.key
-  if (!key || !await requestConfirmation('Удалить вопрос из квиза?')) return
+  if (!key || !await requestConfirmation('Удалить вопрос из квиза?', 'Удалить вопрос')) return
   const currentIndex = questions.value.findIndex((question) => question.key === key)
   if (currentIndex !== -1) questions.value.splice(currentIndex, 1)
 }
@@ -321,9 +321,9 @@ onBeforeRouteLeave(async () => {
     error.value = 'Дождитесь окончания обработки или сохранения.'
     return false
   }
-  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return false
+  if (audioDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно.', 'Покинуть редактор')) return false
   await flushDraft()
-  if (draftError.value && !await requestConfirmation('Черновик не удалось сохранить. Покинуть редактор и потерять изменения?')) return false
+  if (draftError.value && !await requestConfirmation('Черновик не удалось сохранить. При выходе изменения будут потеряны.', 'Покинуть редактор')) return false
   return true
 })
 
@@ -336,7 +336,7 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page-stack">
-    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <ConfirmDialog v-if="confirmation" v-bind="confirmation" @resolve="finishConfirm" />
     <Breadcrumbs :items="[
       { label: 'Мои квизы', to: { path: '/quizzes', query: route.query } },
       { label: activeQuestion ? `Вопрос ${activeIndex + 1}` : quizId ? 'Редактирование квиза' : 'Новый квиз' },

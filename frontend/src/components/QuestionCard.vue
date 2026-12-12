@@ -22,7 +22,7 @@ const emit = defineEmits<{
 
 const replacing = ref(!props.question.audio_path && !props.audio)
 const editingDirty = ref(false)
-const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 const alternatives = ref(props.question.text_answer?.alternatives.join('; ') ?? '')
 const excluded = ref(props.question.text_answer?.excluded.join('; ') ?? '')
 
@@ -43,7 +43,7 @@ function setDirty(value: boolean): void {
 }
 
 async function closeEditor(): Promise<void> {
-  if (editingDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (editingDirty.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно.', 'Сбросить выделение')) return
   replacing.value = false
 }
 
@@ -67,7 +67,7 @@ function moveOption(index: number, direction: -1 | 1): void {
 
 <template>
   <article class="panel space-y-5">
-    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+    <ConfirmDialog v-if="confirmation" v-bind="confirmation" @resolve="finishConfirm" />
     <div class="flex flex-wrap items-center justify-between gap-3">
       <h2 class="section-title">Вопрос {{ number }}</h2>
     </div>
