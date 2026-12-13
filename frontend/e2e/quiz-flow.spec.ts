@@ -4,6 +4,44 @@ import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { wavFixture } from './audio-fixtures.js'
 
+test('shows local demo history on desktop and mobile and plays a generated melody', async ({ page }) => {
+  const projectName = process.env.E2E_PROJECT_NAME
+  const minioPort = process.env.E2E_MINIO_PORT
+  if (!projectName || !minioPort) throw new Error('Run this test through npm run test:e2e.')
+  const root = resolve(process.cwd(), '..')
+  execFileSync('docker', [
+    'compose', '--project-name', projectName,
+    '--file', resolve(root, 'docker-compose.yml'), '--file', resolve(root, 'docker-compose.e2e.yml'),
+    'exec', '--no-TTY', 'api', 'php', 'artisan', 'db:seed', '--class=LocalDemoSeeder',
+  ], { cwd: root })
+
+  await page.goto('/login?redirect=/my-attempts')
+  await page.getByLabel('Электронная почта').fill('encore-demo-author@example.test')
+  await page.locator('input[name="password"]').fill('encore-demo')
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await page.getByRole('tab', { name: 'Прохождения моих квизов' }).click()
+
+  const history = page.getByRole('table', { name: 'Последние прохождения моих квизов' })
+  const row = history.getByRole('row', { name: /Алексей Орлов/ })
+  await expect(history.getByRole('columnheader', { name: 'Результат' })).toBeVisible()
+  await expect(row).toHaveCSS('display', 'table-row')
+  await expect(row.getByRole('cell', { name: '3 из 3', exact: true })).toBeVisible()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(row).toHaveCSS('display', 'grid')
+  await expect(row.getByRole('link', { name: '[Демо] Мелодии на слух' })).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+
+  await page.goto('/quizzes')
+  const quiz = page.locator('.quiz-card').filter({ hasText: '[Демо] Мелодии на слух' })
+  await quiz.getByRole('link', { name: 'Пройти' }).click()
+  const audioResponse = page.waitForResponse(response => response.url().startsWith(`http://localhost:${minioPort}/`)
+    && response.request().method() === 'GET')
+  await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+  expect((await audioResponse).ok()).toBe(true)
+  await expect.poll(() => page.evaluate(() => document.querySelector('audio')?.currentTime ?? 0)).toBeGreaterThan(0)
+  await expect(page.locator('audio')).toHaveJSProperty('duration', 20)
+})
+
 test('registers, shares, plays, scores, deletes and cleans up a quiz audio object', async ({ page, browser }) => {
   test.setTimeout(180_000)
   const projectName = process.env.E2E_PROJECT_NAME
@@ -75,7 +113,11 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await quizCard.getByRole('button', { name: 'Опубликовать квиз' }).click()
   await expect(quizCard.getByRole('status')).toHaveText('Квиз опубликован.')
   await quizCard.getByText('Действия', { exact: true }).click()
-  await expect(quizCard.getByRole('button', { name: 'Скопировать ссылку' })).toBeVisible()
+  await page.context().grantPermissions(['clipboard-write'])
+  const cardHeight = (await quizCard.boundingBox())?.height
+  await quizCard.getByRole('button', { name: 'Скопировать ссылку' }).click()
+  await expect(quizCard.getByRole('status')).toHaveText('Ссылка скопирована.')
+  expect((await quizCard.boundingBox())?.height).toBe(cardHeight)
 
   const quizListUrl = new URL(page.url())
   await page.getByRole('link', { name: 'Профиль', exact: true }).click()
@@ -121,7 +163,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await playerPage.locator('li.quiz-card').filter({ hasText: quizTitle }).getByRole('link', { name: 'Турнирная таблица' }).click()
     await expect(playerPage.getByText('Место 1 · E2E Player')).toBeVisible()
     await playerPage.goto('/my-attempts')
-    await expect(playerPage.getByText('Правильных ответов: 1 из 1')).toBeVisible()
+    await expect(playerPage.getByRole('cell', { name: '1 из 1', exact: true })).toBeVisible()
     await playerPage.goto('/catalog')
     await playerPage.getByLabel('Поиск по названию').fill(suffix)
     const catalogQuiz = playerPage.locator('li.quiz-card').filter({ hasText: quizTitle })
@@ -162,13 +204,13 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.getByRole('button', { name: 'Посмотреть результат' }).click()
   const attemptResponse = await attemptResponsePromise
   expect(attemptResponse.ok()).toBe(true)
-  const attemptResult = await attemptResponse.json() as { score: number; total: number }
-  expect(attemptResult).toMatchObject({ score: 1, total: 1 })
+  expect(await attemptResponse.json()).toMatchObject({ score: 1, total: 1, is_saved: false })
+  await expect(page.getByText('Тренировочное прохождение.', { exact: false })).toBeVisible()
 
   await expect(page.getByRole('link', { name: 'К списку квизов' })).toHaveAttribute('href', `${quizListUrl.pathname}${quizListUrl.search}`)
   await page.getByRole('link', { name: 'История прохождений' }).click()
   await expect(page).toHaveURL(new RegExp(`/quizzes/${quizId}/attempts\\?`))
-  await expect(page.getByText('Правильных ответов: 1 из 1')).toHaveCount(2)
+  await expect(page.getByRole('cell', { name: '1 из 1', exact: true })).toHaveCount(1)
 
   await page.getByRole('navigation', { name: 'Хлебные крошки' }).getByRole('link', { name: 'Мои квизы' }).click()
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
@@ -183,8 +225,8 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
   await page.goto('/my-attempts')
   await page.getByRole('tab', { name: 'Прохождения моих квизов' }).click()
-  await expect(page.getByRole('link', { name: quizTitle })).toHaveCount(2)
-  await expect(page.getByText('E2E Player', { exact: true })).toBeVisible()
+  await expect(page.getByRole('link', { name: quizTitle })).toHaveCount(1)
+  await expect(page.getByRole('cell', { name: 'E2E Player', exact: true })).toBeVisible()
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await quizToDelete.getByText('Действия', { exact: true }).click()

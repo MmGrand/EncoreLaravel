@@ -6,6 +6,7 @@ import Breadcrumbs from '../components/Breadcrumbs.vue'
 import ProfileCard from '../components/ProfileCard.vue'
 import ProfileSettingsDialog from '../components/ProfileSettingsDialog.vue'
 import ProfileStatistics from '../components/ProfileStatistics.vue'
+import SuccessNotice from '../components/SuccessNotice.vue'
 import { api } from '../lib/api'
 import { genres, type ProfileSettings, type SettingsSection } from '../lib/profile'
 import { useAuthStore } from '../stores/auth'
@@ -47,7 +48,6 @@ const saved = ref(false)
 const signingOut = ref(false)
 const signOutError = ref('')
 const settingsButton = ref<HTMLButtonElement | null>(null)
-const dismissNoticeButton = ref<HTMLButtonElement | null>(null)
 let settingsTrigger: HTMLButtonElement | null = null
 let generation = 0
 
@@ -88,17 +88,7 @@ async function load(): Promise<void> {
 }
 
 watch(endpoint, () => { void load() }, { immediate: true })
-watch(saved, (visible, _, onCleanup) => {
-  if (!visible) return
-  const timer = setTimeout(dismissSavedNotice, 5000)
-  onCleanup(() => clearTimeout(timer))
-})
 onBeforeUnmount(() => { generation++ })
-
-function dismissSavedNotice(): void {
-  if (document.activeElement === dismissNoticeButton.value) settingsButton.value?.focus()
-  saved.value = false
-}
 
 function openSettings(section: SettingsSection, event: MouseEvent): void {
   if (!isOwn.value || !profile.value) return
@@ -180,11 +170,7 @@ async function signOut(): Promise<void> {
 
     <template v-else-if="profile">
       <Transition leave-active-class="transition-opacity duration-200 motion-reduce:transition-none" leave-to-class="opacity-0">
-        <div v-if="saved" class="notice notice-success flex items-center justify-between gap-3">
-          <p role="status">Профиль сохранён.</p>
-          <button ref="dismissNoticeButton" type="button" class="grid size-8 shrink-0 place-items-center rounded-lg text-xl hover:bg-(--surface-input)"
-            aria-label="Закрыть уведомление" @click="dismissSavedNotice">×</button>
-        </div>
+        <SuccessNotice v-if="saved" @dismiss="saved = false">Профиль сохранён.</SuccessNotice>
       </Transition>
       <div class="grid items-start gap-4 min-[768px]:grid-cols-[minmax(13rem,1fr)_minmax(0,2fr)] min-[1100px]:grid-cols-[minmax(0,1.05fr)_minmax(0,1.85fr)_minmax(0,1.2fr)]">
         <header class="min-w-0">

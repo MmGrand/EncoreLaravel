@@ -103,8 +103,10 @@ class QuizTest extends TestCase
             ->assertJsonPath('details.0.song_title', 'Прованс')->json();
         $this->postJson("/api/quizzes/$id/attempts", $attempt)->assertOk()->assertExactJson($result);
         $attempt['answers'][0]['answer_text'] = 'Forest';
-        $this->postJson("/api/quizzes/$id/attempts", $attempt)->assertConflict();
-        $this->assertDatabaseCount('quiz_attempts', 1);
+        $this->postJson("/api/quizzes/$id/attempts", $attempt)->assertOk()
+            ->assertJsonPath('details.0.answer_text', 'Forest')
+            ->assertJsonPath('is_saved', false);
+        $this->assertDatabaseCount('quiz_attempts', 0);
     }
 
     public function test_quiz_list_search_sort_and_pagination_are_scoped_to_owner(): void
@@ -422,7 +424,7 @@ class QuizTest extends TestCase
             ],
         ])->assertOk()
             ->assertJsonPath('score', 1)
-            ->assertJsonPath('is_saved', true)
+            ->assertJsonPath('is_saved', false)
             ->assertJsonPath('details.1.chosen_option_id', null)
             ->assertJsonPath('details.1.is_correct', false);
 
@@ -436,14 +438,14 @@ class QuizTest extends TestCase
             ->assertJsonPath('details.0.chosen_option_id', $first['options'][0]['id'])
             ->assertJsonPath('details.0.is_correct', true)
             ->assertJsonPath('details.1.is_correct', false);
-        $this->assertDatabaseCount('quiz_attempts', 1);
+        $this->assertDatabaseCount('quiz_attempts', 0);
 
         $this->actingAs(User::factory()->create())
             ->postJson('/api/quizzes/'.$quiz['id'].'/attempts', ['answers' => $answers])
             ->assertNotFound();
     }
 
-    public function test_attempt_retry_is_idempotent_after_quiz_changes_and_history_is_deleted_with_quiz(): void
+    public function test_legacy_player_attempt_retry_is_idempotent_after_quiz_changes_and_history_is_deleted_with_quiz(): void
     {
         $this->audioDisk();
         $owner = User::factory()->create();
@@ -455,15 +457,28 @@ class QuizTest extends TestCase
             'idempotency_key' => 'f0506d6c-c35a-49e1-9ae3-e67ef6885405',
             'answers' => [['question_id' => $question['id'], 'option_id' => $question['options'][0]['id']]],
         ];
-        $original = $this->postJson($url, $request)->assertOk()->assertJsonPath('score', 1)->json();
-        $this->postJson($url, $request)->assertOk()->assertExactJson($original);
+        $original = $this->postJson($url, $request)->assertOk()->assertJsonPath('score', 1)->assertJsonPath('is_saved', false)->json();
+        $original['is_saved'] = true;
+        $player = User::factory()->create();
+        $model = $owner->quizzes()->findOrFail($quiz['id']);
+        $model->forceFill(['is_published' => true])->save();
+        $model->attempts()->create([
+            'user_id' => $player->id,
+            'score' => 1,
+            'total' => 1,
+            'idempotency_key' => $request['idempotency_key'],
+            'answers_hash' => hash('sha256', json_encode($request['answers'], JSON_THROW_ON_ERROR)),
+            'result_snapshot' => $original,
+            'created_at' => now(),
+        ]);
+        $this->actingAs($player)->postJson($url, $request)->assertOk()->assertExactJson($original);
         $this->assertDatabaseCount('quiz_attempts', 1);
 
         $update = ['title' => 'Changed', 'questions' => $quiz['questions']];
         $update['questions'][0]['options'][0]['is_correct'] = false;
         $update['questions'][0]['options'][1]['is_correct'] = true;
-        $this->putJson('/api/quizzes/'.$quiz['id'], $update)->assertOk();
-        $this->postJson($url, $request)->assertOk()->assertExactJson($original);
+        $this->actingAs($owner)->putJson('/api/quizzes/'.$quiz['id'], $update)->assertOk();
+        $this->actingAs($player)->postJson($url, $request)->assertOk()->assertExactJson($original);
         $changed = $request;
         $changed['answers'][0]['option_id'] = $question['options'][1]['id'];
         $this->postJson($url, $changed)->assertStatus(409);
@@ -477,7 +492,7 @@ class QuizTest extends TestCase
         $this->postJson($url, $request)->assertOk()
             ->assertJsonPath('score', 0)->assertJsonPath('is_saved', false);
         $this->assertDatabaseCount('quiz_attempts', 1);
-        $this->getJson($url)->assertOk()->assertJsonPath('meta.total', 1)
+        $this->actingAs($owner)->getJson($url)->assertOk()->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.0.score', 1)->assertJsonMissingPath('data.0.result_snapshot');
 
         $this->deleteJson('/api/quizzes/'.$quiz['id'])->assertNoContent();
@@ -528,18 +543,28 @@ class QuizTest extends TestCase
         $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $firstPlayer->id]);
         $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $secondPlayer->id]);
 
+        $legacy = $quiz->attempts()->create([
+            'user_id' => $owner->id, 'score' => 0, 'total' => 1, 'duration_ms' => 100, 'created_at' => now()->addMinute(),
+        ]);
         $this->actingAs($owner)->getJson('/api/quizzes/'.$quiz->id.'/attempts')
             ->assertOk()->assertJsonPath('meta.total', 2)
             ->assertJsonPath('data.0.user_name', $secondPlayer->name)
             ->assertJsonPath('data.1.user_name', $firstPlayer->name);
         $this->getJson('/api/statistics')->assertOk()
             ->assertJsonPath('attempt_count', 2)
+            ->assertJsonPath('correct_percentage', 100)
             ->assertJsonPath('recent_attempts.0.user_name', $secondPlayer->name);
+        $this->getJson('/api/quizzes/'.$quiz->id.'/leaderboard')->assertOk()
+            ->assertJsonPath('meta.total', 2);
+        $this->getJson('/api/profile')->assertOk()
+            ->assertJsonPath('data.statistics.ranked_game_count', 0)
+            ->assertJsonPath('data.statistics.correct_percentage', null);
         $this->actingAs($secondPlayer)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(1, 'data')
             ->assertJsonPath('data.0.quiz_id', $quiz->id)
             ->assertJsonPath('data.0.quiz_title', 'Общий квиз');
         $this->actingAs($firstPlayer)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(1, 'data');
-        $this->actingAs($owner)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(0, 'data');
+        $this->actingAs($owner)->getJson('/api/my/attempts')->assertOk()->assertJsonCount(0, 'data')->assertJsonPath('meta.total', 0);
+        $this->assertDatabaseHas('quiz_attempts', ['id' => $legacy->id]);
     }
 
     public function test_attempt_history_is_private_paginated_and_ordered(): void
@@ -573,11 +598,14 @@ class QuizTest extends TestCase
         $this->upload($owner, 'audio/history-failure.wav');
         $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/history-failure.wav'))->assertCreated()->json('data');
         $question = $quiz['questions'][0];
+        $this->putJson('/api/quizzes/'.$quiz['id'].'/publication', ['published' => true])->assertOk();
+        $rankedUrl = '/api/quizzes/'.$quiz['id'].'/ranked-play/questions';
+        $this->actingAs(User::factory()->create())->postJson($rankedUrl)->assertOk();
         QuizAttempt::creating(fn () => throw new \RuntimeException('Simulated persistence failure'));
 
         try {
-            $this->postJson('/api/quizzes/'.$quiz['id'].'/attempts', [
-                'answers' => [['question_id' => $question['id'], 'option_id' => $question['options'][0]['id']]],
+            $this->postJson($rankedUrl.'/'.$question['id'].'/answer', [
+                'option_id' => $question['options'][0]['id'],
             ])->assertInternalServerError();
             $this->assertDatabaseCount('quiz_attempts', 0);
         } finally {

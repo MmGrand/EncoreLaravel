@@ -47,12 +47,12 @@ describe('quiz attempt history', () => {
   it('displays results and loads the next page', async () => {
     vi.mocked(api.get).mockResolvedValueOnce(history(1)).mockResolvedValueOnce(history(2))
     await mount()
-    await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 3'))
+    await vi.waitFor(() => expect(container.querySelector('tbody')?.textContent).toContain('1 из 3'))
     expect(container.textContent).toContain('Музыкальный игрок')
     expect(container.textContent).toContain('Музыка')
     const next = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Далее'))!
     next.click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 2 из 3'))
+    await vi.waitFor(() => expect(container.querySelector('tbody')?.textContent).toContain('2 из 3'))
     expect(api.get).toHaveBeenLastCalledWith('/quizzes/9/attempts', { params: { page: 2 } })
     const updatedNext = Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Далее'))!
     expect(updatedNext.disabled).toBe(true)

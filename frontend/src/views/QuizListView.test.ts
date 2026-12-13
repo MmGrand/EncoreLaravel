@@ -2,10 +2,12 @@
 import { createApp, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useQuizStore } from '../stores/quiz'
 import QuizAttemptsView from './QuizAttemptsView.vue'
 import QuizListView from './QuizListView.vue'
+
+afterEach(() => vi.useRealTimers())
 
 describe('quiz deletion', () => {
   it('deletes only after confirmation', async () => {
@@ -114,15 +116,35 @@ describe('quiz publication', () => {
       await vi.waitFor(() => expect(modeTrigger.getAttribute('aria-label')).toBe('Режим публикации Гостевой'))
       expect(document.activeElement).toBe(modeTrigger)
     }
+    vi.useFakeTimers()
     container.querySelector('form')!.dispatchEvent(new Event('submit', { cancelable: true }))
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(7, true, mode))
-    await vi.waitFor(() => expect(container.textContent).toContain('Квиз опубликован.'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(publish).toHaveBeenCalledWith(7, true, mode)
+    expect(container.textContent).toContain('Квиз опубликован.')
     expect(actions.open).toBe(false)
     trigger.click()
     Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Скопировать ссылку')!.click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Ссылка скопирована.'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(container.textContent).toContain('Ссылка скопирована.')
     expect(writeText).toHaveBeenCalledWith(expect.stringContaining(mode === 'guest' ? '/quizzes/7/guest' : '/quizzes/7/play'))
     expect(Boolean(actions.querySelector('a[href$="/leaderboard"]'))).toBe(mode === 'ranked')
+
+    function copyLink(): void {
+      trigger.click()
+      Array.from(actions.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Скопировать ссылку')!.click()
+    }
+
+    await vi.advanceTimersByTimeAsync(4000)
+    copyLink()
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Ссылка скопирована.')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(container.querySelector('[role="status"]')).toBeNull()
+
+    writeText.mockRejectedValueOnce(new Error('clipboard unavailable'))
+    copyLink()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Не удалось скопировать ссылку.')
 
     app.unmount()
     container.remove()

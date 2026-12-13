@@ -41,7 +41,7 @@ describe('quiz attempt history', () => {
     const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
     app.mount(container)
 
-    await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 2 из 3'))
+    await vi.waitFor(() => expect(container.querySelector('#player-attempts-panel tbody')?.textContent).toContain('2 из 3'))
     expect(container.textContent).toContain('История прохождений')
     const [playerTab, creatorTab] = Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'))
     const playerPanel = container.querySelector<HTMLElement>('#player-attempts-panel')!
@@ -54,7 +54,8 @@ describe('quiz attempt history', () => {
     await vi.waitFor(() => expect(creatorPanel.style.display).not.toBe('none'))
     expect(creatorTab.getAttribute('aria-selected')).toBe('true')
     expect(container.querySelector<HTMLAnchorElement>('a[href="/quizzes/12/attempts"]')?.textContent).toContain('Рок-квиз')
-    expect(creatorPanel.textContent).toContain('Игрок')
+    expect(Array.from(creatorPanel.querySelectorAll('th'), header => header.textContent)).toEqual(['Квиз', 'Игрок', 'Результат', 'Дата'])
+    expect(creatorPanel.querySelector('tbody')?.textContent).toContain('Игрок')
 
     creatorTab.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }))
     await vi.waitFor(() => expect(playerTab.getAttribute('aria-selected')).toBe('true'))
@@ -62,7 +63,7 @@ describe('quiz attempt history', () => {
     expect(creatorPanel.style.display).toBe('none')
 
     Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Далее'))!.click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 3 из 3'))
+    await vi.waitFor(() => expect(playerPanel.querySelector('tbody')?.textContent).toContain('3 из 3'))
     expect(load).toHaveBeenLastCalledWith(2)
     expect(router.currentRoute.value.query.page).toBe('2')
 

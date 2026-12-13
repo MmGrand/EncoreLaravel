@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import axios from 'axios'
+import SuccessNotice from '../components/SuccessNotice.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import draggable from 'vuedraggable'
@@ -33,6 +34,7 @@ const audioDirty = ref(false)
 const error = ref('')
 const draftError = ref('')
 const saved = ref(false)
+const showSavedNotice = ref(false)
 const activeKey = ref<string | null>(null)
 const pendingDraft = ref<QuizDraft | null>(null)
 const draftConflict = ref(false)
@@ -91,6 +93,7 @@ watch(answerMode, (mode) => {
 
 watch([title, description, answerMode, questions], () => {
   saved.value = false
+  showSavedNotice.value = false
   queueDraft()
 }, { deep: true, flush: 'sync' })
 
@@ -268,6 +271,7 @@ async function uploadAudio(blob: Blob): Promise<string> {
 async function save(): Promise<void> {
   error.value = ''
   saved.value = false
+  showSavedNotice.value = false
   if (!title.value.trim()) {
     error.value = 'Укажите название квиза.'
     await nextTick()
@@ -339,6 +343,7 @@ async function save(): Promise<void> {
     draftKey = keyFor(quizId)
     activeKey.value = null
     saved.value = true
+    showSavedNotice.value = true
     if (route.name === 'quiz-create') {
       try {
         await router.replace({ name: 'quiz-edit', params: { id: quiz.id }, query: route.query })
@@ -413,7 +418,7 @@ onBeforeUnmount(() => {
     <p v-if="loading" role="status" class="panel muted">Загрузка…</p>
     <p v-if="error" id="quiz-editor-error" ref="errorNotice" role="alert" tabindex="-1" class="notice notice-error">{{ error }}</p>
     <p v-if="draftError" role="alert" class="notice notice-error">{{ draftError }}</p>
-    <p v-if="saved" role="status" class="notice notice-success">Квиз сохранён.</p>
+    <SuccessNotice v-if="showSavedNotice" @dismiss="showSavedNotice = false">Квиз сохранён.</SuccessNotice>
     <div v-if="pendingDraft" class="panel space-y-4">
       <h2 class="section-title">Найден черновик</h2>
       <p class="muted">Восстановить изменения, сохранённые в этом браузере?</p>

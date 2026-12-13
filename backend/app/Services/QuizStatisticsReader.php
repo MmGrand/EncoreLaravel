@@ -16,7 +16,8 @@ class QuizStatisticsReader
         $attempts = QuizAttempt::query()
             ->join('quizzes', 'quizzes.id', '=', 'quiz_attempts.quiz_id')
             ->leftJoin('users', 'users.id', '=', 'quiz_attempts.user_id')
-            ->where('quizzes.user_id', $user->id);
+            ->where('quizzes.user_id', $user->id)
+            ->whereRaw('quiz_attempts.user_id IS DISTINCT FROM quizzes.user_id');
         $totals = (clone $attempts)
             ->selectRaw('COUNT(*) AS attempts_count, COALESCE(SUM(score), 0) AS correct, COALESCE(SUM(total), 0) AS questions')
             ->firstOrFail();

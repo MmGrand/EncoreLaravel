@@ -17,7 +17,7 @@ class ProfileReader
         $published = $user->quizzes()->where('is_published', true);
         $totals = $user->attempts()
             ->whereNotNull('duration_ms')
-            ->whereHas('quiz', fn (Builder $quiz) => $quiz->where('is_published', true))
+            ->whereHas('quiz', fn (Builder $quiz) => $quiz->where('is_published', true)->where('user_id', '!=', $user->id))
             ->selectRaw('COUNT(*) AS games, COALESCE(SUM(score), 0) AS correct, COALESCE(SUM(total), 0) AS questions')
             ->toBase()
             ->first();
