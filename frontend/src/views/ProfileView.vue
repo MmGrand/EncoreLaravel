@@ -1,27 +1,14 @@
-<script setup lang="ts">
+﻿<script setup lang="ts">
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
+import ProfileCard from '../components/ProfileCard.vue'
+import ProfileSettingsDialog from '../components/ProfileSettingsDialog.vue'
 import ProfileStatistics from '../components/ProfileStatistics.vue'
 import { api } from '../lib/api'
+import { genres, type ProfileSettings, type SettingsSection } from '../lib/profile'
 import { useAuthStore } from '../stores/auth'
-
-const genres = {
-  pop: 'Поп', rock: 'Рок', 'hip-hop': 'Хип-хоп', electronic: 'Электроника', indie: 'Инди',
-  jazz: 'Джаз', classical: 'Классика', metal: 'Метал', folk: 'Фолк', soundtracks: 'Саундтреки',
-} as const
-const themes = { violet: 'Сиреневая', mint: 'Мятная', sunset: 'Закатная', blue: 'Синяя' } as const
-type Genre = keyof typeof genres
-type Theme = keyof typeof themes
-
-interface ProfileSettings {
-  bio: string | null
-  favorite_artist: string | null
-  favorite_genres: Genre[]
-  profile_theme: Theme
-  is_profile_public: boolean
-}
 
 interface Profile extends ProfileSettings {
   id: number
@@ -31,7 +18,7 @@ interface Profile extends ProfileSettings {
     ranked_game_count: number
     correct_percentage: number | null
   }
-  quizzes: Array<{ id: number; title: string }>
+  quizzes: Array<{ id: number; title: string; publication_mode: 'ranked' | 'guest' }>
 }
 
 interface ProfileResponse {
@@ -49,7 +36,7 @@ const endpoint = computed(() => {
   return typeof id === 'string' && /^[1-9][0-9]*$/.test(id) ? `/profiles/${id}` : null
 })
 const profile = ref<Profile | null>(null)
-const draft = ref<ProfileSettings | null>(null)
+const settingsSection = ref<SettingsSection | null>(null)
 const loading = ref(false)
 const saving = ref(false)
 const unavailable = ref(false)
@@ -59,21 +46,19 @@ const fieldErrors = ref<Record<string, string[]>>({})
 const saved = ref(false)
 const signingOut = ref(false)
 const signOutError = ref('')
-const editButton = ref<HTMLButtonElement | null>(null)
-const bioInput = ref<HTMLTextAreaElement | null>(null)
+const settingsButton = ref<HTMLButtonElement | null>(null)
+const dismissNoticeButton = ref<HTMLButtonElement | null>(null)
+let settingsTrigger: HTMLButtonElement | null = null
 let generation = 0
 
-const initials = computed(() => profile.value?.name.trim().split(/\s+/).slice(0, 2)
-  .map(word => Array.from(word)[0] ?? '').join('').toLocaleUpperCase('ru') || '♪')
-const genreError = computed(() => [...new Set(Object.entries(fieldErrors.value)
-  .filter(([field]) => field === 'favorite_genres' || field.startsWith('favorite_genres.'))
-  .flatMap(([, errors]) => errors))].join(' '))
+const hasTaste = computed(() => Boolean(profile.value?.favorite_artist || profile.value?.favorite_genres.length))
 
 async function load(): Promise<void> {
   const current = ++generation
   loading.value = true
   profile.value = null
-  draft.value = null
+  settingsSection.value = null
+  settingsTrigger = null
   saving.value = false
   unavailable.value = false
   loadError.value = ''
@@ -103,29 +88,40 @@ async function load(): Promise<void> {
 }
 
 watch(endpoint, () => { void load() }, { immediate: true })
+watch(saved, (visible, _, onCleanup) => {
+  if (!visible) return
+  const timer = setTimeout(dismissSavedNotice, 5000)
+  onCleanup(() => clearTimeout(timer))
+})
 onBeforeUnmount(() => { generation++ })
 
-async function edit(): Promise<void> {
-  if (!profile.value) return
-  const { bio, favorite_artist, favorite_genres, profile_theme, is_profile_public } = profile.value
-  draft.value = { bio, favorite_artist, favorite_genres: [...favorite_genres], profile_theme, is_profile_public }
+function dismissSavedNotice(): void {
+  if (document.activeElement === dismissNoticeButton.value) settingsButton.value?.focus()
   saved.value = false
-  await nextTick()
-  bioInput.value?.focus()
 }
 
-async function closeEditor(): Promise<void> {
-  draft.value = null
+function openSettings(section: SettingsSection, event: MouseEvent): void {
+  if (!isOwn.value || !profile.value) return
+  settingsTrigger = event.currentTarget instanceof HTMLButtonElement ? event.currentTarget : settingsButton.value
+  settingsSection.value = section
+  saved.value = false
+}
+
+async function closeSettings(): Promise<void> {
+  const trigger = settingsTrigger
+  settingsTrigger = null
+  settingsSection.value = null
   saveError.value = ''
   fieldErrors.value = {}
   await nextTick()
-  editButton.value?.focus()
+  const focusTarget = trigger?.isConnected ? trigger : settingsButton.value
+  focusTarget?.focus()
 }
 
-async function save(): Promise<void> {
-  if (!draft.value || saving.value) return
+async function save(draft: ProfileSettings): Promise<void> {
+  if (!isOwn.value || !settingsSection.value || saving.value) return
   const current = generation
-  const settings = { ...draft.value, bio: draft.value.bio?.trim() || null, favorite_artist: draft.value.favorite_artist?.trim() || null }
+  const settings = { ...draft, bio: draft.bio?.trim() || null, favorite_artist: draft.favorite_artist?.trim() || null }
   saving.value = true
   saveError.value = ''
   fieldErrors.value = {}
@@ -135,7 +131,7 @@ async function save(): Promise<void> {
     if (generation !== current) return
     profile.value = response.data.data
     saved.value = true
-    await closeEditor()
+    await closeSettings()
   } catch (error) {
     if (generation !== current) return
     if (axios.isAxiosError(error) && error.response?.status === 422) {
@@ -167,7 +163,7 @@ async function signOut(): Promise<void> {
 
 <template>
   <section class="page-stack">
-    <div class="profile-page-bar">
+    <div class="flex flex-wrap items-center justify-between gap-3">
       <Breadcrumbs :items="[{ label: isOwn ? 'Профиль' : 'Профиль игрока' }]" />
       <button v-if="isOwn" type="button" class="text-link" :disabled="signingOut" @click="signOut">Выйти</button>
     </div>
@@ -183,156 +179,75 @@ async function signOut(): Promise<void> {
     </div>
 
     <template v-else-if="profile">
-      <header class="profile-card panel">
-        <div class="profile-cover" :data-theme="profile.profile_theme" aria-hidden="true">
-          <div class="profile-record"><span>{{ initials }}</span></div>
+      <Transition leave-active-class="transition-opacity duration-200 motion-reduce:transition-none" leave-to-class="opacity-0">
+        <div v-if="saved" class="notice notice-success flex items-center justify-between gap-3">
+          <p role="status">Профиль сохранён.</p>
+          <button ref="dismissNoticeButton" type="button" class="grid size-8 shrink-0 place-items-center rounded-lg text-xl hover:bg-(--surface-input)"
+            aria-label="Закрыть уведомление" @click="dismissSavedNotice">×</button>
         </div>
-        <div class="profile-content">
-          <div class="page-heading">
-            <div class="profile-name">
-              <p v-if="isOwn" class="muted text-sm">{{ profile.is_profile_public ? 'Виден участникам Encore' : 'Закрытый профиль' }}</p>
-              <h1 class="page-title">{{ profile.name }}</h1>
+      </Transition>
+      <div class="grid items-start gap-4 min-[768px]:grid-cols-[minmax(13rem,1fr)_minmax(0,2fr)] min-[1100px]:grid-cols-[minmax(0,1.05fr)_minmax(0,1.85fr)_minmax(0,1.2fr)]">
+        <header class="min-w-0">
+          <ProfileCard :name="profile.name" :bio="profile.bio" :theme="profile.profile_theme" :avatar-key="profile.avatar_key">
+            <div v-if="isOwn" class="mt-4 grid justify-items-start gap-3 border-t border-(--border) pt-3">
+              <p class="muted text-xs">{{ profile.is_profile_public ? 'Виден участникам Encore' : 'Закрытый профиль' }}</p>
+              <button ref="settingsButton" type="button" class="button button-secondary profile-settings-trigger" aria-haspopup="dialog"
+                @click="openSettings('appearance', $event)">Настройки</button>
             </div>
-            <button v-if="isOwn && !draft" ref="editButton" type="button" class="button button-secondary" @click="edit">Редактировать</button>
-          </div>
-          <p v-if="profile.bio" class="profile-bio">{{ profile.bio }}</p>
-          <p v-if="profile.favorite_artist" class="profile-artist">
-            <span class="muted">Любимый исполнитель</span>
-            <strong>{{ profile.favorite_artist }}</strong>
-          </p>
-          <ul v-if="profile.favorite_genres.length" class="profile-choices" aria-label="Любимые жанры">
-            <li v-for="genre in profile.favorite_genres" :key="genre" class="profile-tag">{{ genres[genre] }}</li>
+          </ProfileCard>
+        </header>
+
+        <div class="grid min-w-0 gap-4">
+          <ProfileStatistics :statistics="profile.statistics" :is-own="isOwn" />
+
+          <section v-if="hasTaste || isOwn" class="panel grid gap-4 p-4! sm:p-5!" aria-labelledby="profile-taste-title">
+            <h2 id="profile-taste-title" class="section-title">Музыкальный вкус</h2>
+            <div v-if="profile.favorite_artist" class="panel-raised flex items-start gap-3 p-3!">
+              <span class="grid size-10 shrink-0 place-items-center rounded-lg bg-(--on-accent) text-xl text-(--accent)" aria-hidden="true">♪</span>
+              <div class="min-w-0">
+                <p class="muted text-xs">Любимый исполнитель</p>
+                <p class="text-xl leading-snug font-extrabold wrap-anywhere">{{ profile.favorite_artist }}</p>
+              </div>
+            </div>
+            <div v-if="profile.favorite_genres.length" class="grid gap-2">
+              <h3 class="muted text-sm font-medium">Любимые жанры</h3>
+              <ul class="flex flex-wrap gap-2">
+                <li v-for="genre in profile.favorite_genres" :key="genre"
+                  class="rounded-full border border-(--border) bg-(--surface-raised) px-3 py-1 text-sm">{{ genres[genre] }}</li>
+              </ul>
+            </div>
+            <div v-if="!hasTaste" class="grid justify-items-start gap-2">
+              <p class="muted text-sm">Расскажите, кого и что вы любите слушать.</p>
+              <button type="button" class="text-link inline-flex min-h-11 items-center" aria-haspopup="dialog"
+                @click="openSettings('profile', $event)">Указать музыкальный вкус</button>
+            </div>
+          </section>
+        </div>
+
+        <section class="panel grid min-w-0 gap-4 p-4! sm:p-5! min-[768px]:col-span-2 min-[1100px]:col-span-1"
+          aria-labelledby="profile-quizzes-title">
+          <h2 id="profile-quizzes-title" class="section-title">Квизы автора</h2>
+          <ul v-if="profile.quizzes.length" class="grid gap-2 min-[768px]:grid-cols-2 min-[1100px]:grid-cols-1">
+            <li v-for="quiz in profile.quizzes" :key="quiz.id"
+              class="flex min-w-0 items-center justify-between gap-2 rounded-xl bg-(--surface-raised) py-1.5 pr-2 pl-3">
+              <h3 class="text-sm font-bold wrap-anywhere">{{ quiz.title }}</h3>
+              <RouterLink class="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-lg px-2 text-sm font-bold text-(--accent) hover:bg-(--surface-input) hover:text-(--accent-strong)"
+                :to="{ name: quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play', params: { id: quiz.id } }"
+                :aria-label="`Играть в квиз «${quiz.title}»`">
+                Играть <span aria-hidden="true">→</span>
+              </RouterLink>
+            </li>
           </ul>
-        </div>
-      </header>
+          <p v-else class="muted text-sm">Пока нет опубликованных квизов.</p>
+        </section>
+      </div>
 
-      <p v-if="saved" role="status" class="panel">Профиль сохранён.</p>
-      <form v-if="draft" class="panel profile-form" aria-labelledby="profile-edit-title" @submit.prevent="save">
-        <h2 id="profile-edit-title" class="section-title">Редактирование профиля</h2>
-        <fieldset :disabled="saving" class="profile-form">
-          <label class="field">
-            О себе
-            <textarea ref="bioInput" v-model="draft.bio" class="input" name="bio" maxlength="280" rows="3"
-              :aria-invalid="!!fieldErrors.bio" :aria-describedby="fieldErrors.bio ? 'bio-error' : 'bio-limit'" />
-            <span id="bio-limit" class="muted text-sm">До 280 символов</span>
-            <span v-if="fieldErrors.bio" id="bio-error" class="notice notice-error">{{ fieldErrors.bio[0] }}</span>
-          </label>
-          <label class="field">
-            Любимый исполнитель
-            <input v-model="draft.favorite_artist" class="input" name="favorite_artist" maxlength="100"
-              :aria-invalid="!!fieldErrors.favorite_artist" :aria-describedby="fieldErrors.favorite_artist ? 'artist-error' : undefined">
-            <span v-if="fieldErrors.favorite_artist" id="artist-error" class="notice notice-error">{{ fieldErrors.favorite_artist[0] }}</span>
-          </label>
-          <fieldset class="profile-option-group" :aria-describedby="genreError ? 'genre-limit genre-error' : 'genre-limit'">
-            <legend>Любимые жанры</legend>
-            <p id="genre-limit" class="muted text-sm">Выберите до трёх жанров</p>
-            <div class="profile-choices">
-              <label v-for="(label, genre) in genres" :key="genre" class="profile-choice">
-                <input v-model="draft.favorite_genres" type="checkbox" name="favorite_genres" :value="genre"
-                  :disabled="draft.favorite_genres.length >= 3 && !draft.favorite_genres.includes(genre)">
-                <span>{{ label }}</span>
-              </label>
-            </div>
-            <p v-if="genreError" id="genre-error" class="notice notice-error">{{ genreError }}</p>
-          </fieldset>
-          <fieldset class="profile-option-group" :aria-describedby="fieldErrors.profile_theme ? 'theme-error' : undefined">
-            <legend>Обложка</legend>
-            <div class="profile-choices">
-              <label v-for="(label, theme) in themes" :key="theme" class="profile-choice">
-                <input v-model="draft.profile_theme" type="radio" name="profile_theme" :value="theme">
-                <span><i class="profile-swatch" :data-theme="theme" aria-hidden="true" />{{ label }}</span>
-              </label>
-            </div>
-            <p v-if="fieldErrors.profile_theme" id="theme-error" class="notice notice-error">{{ fieldErrors.profile_theme[0] }}</p>
-          </fieldset>
-          <label class="profile-visibility">
-            <input v-model="draft.is_profile_public" type="checkbox" name="is_profile_public" aria-describedby="visibility-hint">
-            <span>
-              Показывать профиль участникам Encore
-              <small id="visibility-hint" class="muted">Участники увидят карточку, общие итоги игр и опубликованные квизы.</small>
-            </span>
-          </label>
-          <p v-if="fieldErrors.is_profile_public" class="notice notice-error">{{ fieldErrors.is_profile_public[0] }}</p>
-          <p v-if="saveError" role="alert" class="notice notice-error">{{ saveError }}</p>
-          <div class="editor-actions">
-            <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить' }}</button>
-            <button type="button" class="button button-secondary" @click="closeEditor">Отмена</button>
-          </div>
-        </fieldset>
-      </form>
-
-      <ProfileStatistics :statistics="profile.statistics" :is-own="isOwn" />
-
-      <section class="panel page-stack" aria-labelledby="profile-quizzes-title">
-        <h2 id="profile-quizzes-title" class="section-title">Квизы автора</h2>
-        <ul v-if="profile.quizzes.length" class="profile-quizzes">
-          <li v-for="quiz in profile.quizzes" :key="quiz.id">
-            <RouterLink class="text-link" :to="{ name: 'quiz-play', params: { id: quiz.id } }">{{ quiz.title }}</RouterLink>
-          </li>
-        </ul>
-        <p v-else class="muted">Пока нет опубликованных квизов.</p>
-      </section>
+      <ProfileSettingsDialog v-if="isOwn && settingsSection" :profile="profile" :initial-section="settingsSection"
+        :saving="saving" :error="saveError" :field-errors="fieldErrors" @save="save" @close="closeSettings" />
     </template>
   </section>
 </template>
 
 <style scoped>
-[data-theme="violet"] { --cover-light: #b991f2; --cover-dark: #52328d; }
-[data-theme="mint"] { --cover-light: #89e0c3; --cover-dark: #16695a; }
-[data-theme="sunset"] { --cover-light: #ffc386; --cover-dark: #ae4b55; }
-[data-theme="blue"] { --cover-light: #87c4ff; --cover-dark: #28559a; }
-.profile-page-bar { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
-.profile-card { padding: 0; overflow: hidden; }
-.profile-cover {
-  display: grid;
-  min-height: clamp(9rem, 24vw, 14rem);
-  place-items: center;
-  background:
-    repeating-linear-gradient(120deg, transparent 0 17px, rgb(255 255 255 / 12%) 17px 18px),
-    linear-gradient(120deg, var(--cover-dark), var(--cover-light), var(--cover-dark));
-}
-.profile-record {
-  display: grid;
-  width: clamp(6.5rem, 16vw, 9.5rem);
-  aspect-ratio: 1;
-  place-items: center;
-  border: 1px solid #898490;
-  border-radius: 50%;
-  background: repeating-radial-gradient(circle, #18171e 0 4px, #2e2b36 4px 5px, #18171e 5px 7px);
-  box-shadow: .2rem .65rem 1.7rem #17121c8c;
-}
-.profile-record span {
-  display: grid;
-  width: 49%;
-  aspect-ratio: 1;
-  place-items: center;
-  border-radius: 50%;
-  background: var(--cover-light);
-  color: #14111b;
-  font-size: clamp(1.15rem, 3vw, 1.85rem);
-  font-weight: 900;
-}
-.profile-content { display: grid; gap: .9rem; padding: clamp(1rem, 3vw, 2rem); }
-.profile-name, .profile-bio, .profile-artist, .profile-quizzes { overflow-wrap: anywhere; }
-.profile-bio { max-width: 70ch; white-space: pre-wrap; }
-.profile-artist, .profile-form, .profile-option-group { display: grid; gap: .65rem; min-width: 0; }
-.profile-form { gap: 1rem; }
-.profile-option-group legend { margin-bottom: .45rem; font-weight: 700; }
-.profile-choices { display: flex; flex-wrap: wrap; gap: .5rem; }
-.profile-tag, .profile-choice {
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface-raised);
-  padding: .35rem .7rem;
-  font-size: .9rem;
-}
-.profile-choice, .profile-choice span, .profile-visibility { display: flex; align-items: center; gap: .45rem; }
-.profile-choice:has(:checked) { border-color: var(--accent); }
-.profile-choice:has(:disabled) { opacity: .65; }
-.profile-choice input, .profile-visibility input { accent-color: var(--accent); }
-.profile-swatch { width: .9rem; height: .9rem; border: 1px solid currentColor; border-radius: 50%; background: var(--cover-light); }
-.profile-visibility { align-items: baseline; }
-.profile-visibility small { display: block; margin-top: .2rem; }
-.profile-quizzes { display: grid; gap: .55rem; }
-.profile-quizzes a { display: block; padding: .7rem .85rem; border-radius: .65rem; background: var(--surface-raised); }
+.profile-settings-trigger:focus:not(:focus-visible) { outline: none; }
 </style>

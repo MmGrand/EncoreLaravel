@@ -30,7 +30,7 @@ class ProfileReader
                 'ranked_game_count' => (int) $totals->games,
                 'correct_percentage' => $questions === 0 ? null : (int) round((int) $totals->correct * 100 / $questions),
             ],
-            'quizzes' => $published->orderByDesc('created_at')->orderByDesc('id')->limit(6)->get(['id', 'title']),
+            'quizzes' => $published->orderByDesc('created_at')->orderByDesc('id')->limit(6)->get(['id', 'title', 'publication_mode']),
         ];
     }
 }

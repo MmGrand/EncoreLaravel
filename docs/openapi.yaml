@@ -1086,6 +1086,11 @@ components:
           type: string
           enum: [violet, mint, sunset, blue]
           default: violet
+        avatar_key:
+          type: string
+          nullable: true
+          enum: [vinyl, cassette, headphones, microphone, synth, speaker, null]
+          description: Ключ встроенного аватара. Значение null выбирает маскота Encore. Пропуск поля при обновлении сохраняет текущий выбор.
         is_profile_public:
           type: boolean
           default: false
@@ -1097,7 +1102,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/ProfileSettings'
             - type: object
-              required: [id, name, bio, favorite_artist, favorite_genres, profile_theme, is_profile_public, statistics, quizzes]
+              required: [id, name, bio, favorite_artist, favorite_genres, profile_theme, avatar_key, is_profile_public, statistics, quizzes]
               properties:
                 id:
                   type: integer
@@ -1122,12 +1127,15 @@ components:
                   description: Опубликованные квизы автора, сначала созданные позднее.
                   items:
                     type: object
-                    required: [id, title]
+                    required: [id, title, publication_mode]
                     properties:
                       id:
                         type: integer
                       title:
                         type: string
+                      publication_mode:
+                        type: string
+                        enum: [ranked, guest]
     RegisterRequest:
       type: object
       required: [name, email, password, password_confirmation]
