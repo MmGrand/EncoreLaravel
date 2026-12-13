@@ -81,10 +81,12 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.getByRole('link', { name: 'Профиль', exact: true }).click()
   await expect(page).toHaveURL(/\/profile\/\d+$/)
   const authorProfileUrl = page.url()
-  await page.getByRole('button', { name: 'Редактировать' }).click()
-  await page.getByRole('checkbox', { name: 'Показывать профиль участникам Encore' }).check()
-  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
-  await expect(page.getByText('Профиль сохранён.')).toBeVisible()
+  await page.getByRole('button', { name: 'Настройки', exact: true }).click()
+  const profileSettings = page.getByRole('dialog', { name: 'Настройки профиля' })
+  await profileSettings.getByRole('button', { name: 'Приватность', exact: true }).click()
+  await profileSettings.getByRole('checkbox', { name: 'Показывать профиль участникам Encore' }).check()
+  await profileSettings.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByRole('status')).toHaveText('Профиль сохранён.')
   await page.goBack()
   await expect(page).toHaveURL(quizListUrl.href)
 
@@ -126,7 +128,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     await catalogQuiz.getByRole('link', { name: 'E2E Tester' }).click()
     await expect(playerPage).toHaveURL(authorProfileUrl)
     await expect(playerPage.getByRole('heading', { name: 'E2E Tester' })).toBeVisible()
-    await expect(playerPage.getByRole('button', { name: 'Редактировать' })).toHaveCount(0)
+    await expect(playerPage.getByRole('button', { name: 'Настройки', exact: true })).toHaveCount(0)
   } finally {
     await playerContext.close()
   }
