@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import AttemptHistoryTable from '../components/AttemptHistoryTable.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useQuizStore, type MyQuizAttemptPage, type QuizStatistics } from '../stores/quiz'
 
@@ -62,10 +63,6 @@ onBeforeUnmount(() => {
   generation++
   statisticsGeneration++
 })
-
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
 
 function changePage(nextPage: number): void {
   void router.replace({ query: { page: String(nextPage) } })
@@ -145,13 +142,9 @@ function handleTabKeydown(event: KeyboardEvent, currentTab: HistoryTab): void {
           <p class="muted">Завершённых прохождений пока нет.</p>
           <RouterLink :to="{ name: 'quiz-catalog' }" class="text-link mt-4 inline-block">Перейти в каталог</RouterLink>
         </div>
-        <ol v-else class="page-stack">
-          <li v-for="attempt in history.data" :key="attempt.id" class="panel">
-            <p class="eyebrow">{{ attempt.quiz_title }}</p>
-            <p class="section-title mt-3">Правильных ответов: {{ attempt.score }} из {{ attempt.total }}</p>
-            <time :datetime="attempt.created_at" class="muted mt-2 block text-sm">{{ formatDate(attempt.created_at) }}</time>
-          </li>
-        </ol>
+        <div v-else class="panel">
+          <AttemptHistoryTable label="Мои прохождения" :attempts="history.data" show-quiz />
+        </div>
         <nav v-if="history.meta.last_page > 1" aria-label="Страницы прохождений" class="editor-actions">
           <button type="button" class="button button-secondary" :disabled="page <= 1"
             @click="changePage(page - 1)">Назад</button>
@@ -178,15 +171,11 @@ function handleTabKeydown(event: KeyboardEvent, currentTab: HistoryTab): void {
       <p v-else-if="statistics && statistics.recent_attempts.length === 0" class="muted">
         Завершённых прохождений ваших квизов пока нет.
       </p>
-      <ul v-else-if="statistics">
-        <li v-for="attempt in statistics.recent_attempts" :key="attempt.id" class="dashboard-attempt">
-          <RouterLink :to="{ name: 'quiz-attempts', params: { id: attempt.quiz_id } }" class="text-link">
-            {{ attempt.quiz_title }}
-          </RouterLink>
-          <p>{{ attempt.user_name ?? 'Пользователь не указан' }}</p>
-          <p class="muted">{{ attempt.score }} из {{ attempt.total }} · <time :datetime="attempt.created_at">{{ formatDate(attempt.created_at) }}</time></p>
-        </li>
-      </ul>
+      <template v-else-if="statistics">
+        <p class="muted text-sm">Показано до пяти последних прохождений.</p>
+        <AttemptHistoryTable label="Последние прохождения моих квизов" :attempts="statistics.recent_attempts"
+          show-quiz show-player link-to-quiz-history />
+      </template>
     </section>
   </section>
 </template>

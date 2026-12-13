@@ -50,6 +50,7 @@ class QuizController extends Controller
         $quiz = $request->user()->quizzes()->findOrFail($id);
         Gate::authorize('view', $quiz);
         $attempts = $quiz->attempts()->with('user:id,name')
+            ->where(fn ($attempts) => $attempts->whereNull('user_id')->orWhere('user_id', '!=', $quiz->user_id))
             ->select(['id', 'user_id', 'score', 'total', 'created_at'])
             ->orderByDesc('created_at')->orderByDesc('id')->paginate(20);
 

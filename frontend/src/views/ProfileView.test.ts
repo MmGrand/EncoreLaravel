@@ -154,13 +154,17 @@ describe('player profile', () => {
     await vi.waitFor(() => expect(button('Настройки')).toBeDefined())
     button('Настройки').click()
     await vi.waitFor(() => expect(settingsDialog()?.open).toBe(true))
+    vi.useFakeTimers()
     button('Сохранить', settingsDialog()).click()
     const dismiss = '[aria-label="Закрыть уведомление"]'
-    await vi.waitFor(() => expect(container.querySelector(dismiss)).not.toBeNull())
+    await vi.advanceTimersByTimeAsync(0)
     const close = container.querySelector<HTMLButtonElement>(dismiss)!
     close.focus()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(container.querySelector(dismiss)).toBe(close)
     close.click()
-    await vi.waitFor(() => expect(container.querySelector(dismiss)).toBeNull())
+    await vi.runAllTimersAsync()
+    expect(container.querySelector(dismiss)).toBeNull()
     expect(document.activeElement).toBe(button('Настройки'))
   })
 

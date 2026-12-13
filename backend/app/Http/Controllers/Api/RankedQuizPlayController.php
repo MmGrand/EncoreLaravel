@@ -38,6 +38,7 @@ class RankedQuizPlayController extends Controller
             ->where('quiz_id', $quiz->id)
             ->whereNotNull('duration_ms')
             ->whereNotNull('user_id')
+            ->where('user_id', '!=', $quiz->user_id)
             ->select(['id', 'user_id', 'score', 'total', 'duration_ms', 'created_at'])
             ->selectRaw('RANK() OVER (ORDER BY score DESC, duration_ms ASC) AS place');
         $results = DB::query()->fromSub($ranked, 'ranked')

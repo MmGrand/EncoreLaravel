@@ -17,6 +17,14 @@ const route = useRoute()
 function optionText(questionId: number, optionId: number): string {
   return props.questions.find(question => question.id === questionId)?.options.find(option => option.id === optionId)?.text ?? 'Вариант недоступен'
 }
+
+function resultMessage(): string {
+  if (props.ranked) return 'Результат сохранён в турнирной таблице.'
+  if (props.guest || props.unsaved) return 'Результат этого прохождения не сохранён.'
+  if (props.isOwner) return 'Тренировочное прохождение. Результат не учитывается в рейтинге и статистике.'
+  if (props.result.is_saved) return 'В историю сохранён ваш первый результат по этому квизу.'
+  return 'Это прохождение не изменило историю: в ней сохранён результат вашего первого прохождения.'
+}
 </script>
 
 <template>
@@ -26,14 +34,8 @@ function optionText(questionId: number, optionId: number): string {
       <h2 class="section-title">Правильных ответов: {{ result.score }} из {{ result.total }}</h2>
     </div>
     <p v-if="'duration_ms' in result">Общее время: {{ (result.duration_ms / 1000).toFixed(3) }} с</p>
-    <p role="status" class="notice" :class="{ 'notice-success': result.is_saved }">
-      {{ ranked
-        ? 'Результат сохранён в турнирной таблице.'
-        : guest || unsaved
-          ? 'Результат этого прохождения не сохранён.'
-        : result.is_saved
-          ? 'В историю сохранён ваш первый результат по этому квизу.'
-          : 'Это прохождение не изменило историю: в ней сохранён результат вашего первого прохождения.' }}
+    <p role="status" class="notice">
+      {{ resultMessage() }}
     </p>
     <ol class="play-review-list">
       <li v-for="detail in result.details" :key="detail.question_id" class="play-review-card">

@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\QuizAttempt;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -16,6 +17,7 @@ class MyQuizAttemptController extends Controller
         ]);
 
         $attempts = $request->user()->attempts()
+            ->whereHas('quiz', fn (Builder $quiz) => $quiz->where('user_id', '!=', $request->user()->id))
             ->with('quiz:id,title')
             ->select(['id', 'quiz_id', 'score', 'total', 'created_at'])
             ->orderByDesc('created_at')

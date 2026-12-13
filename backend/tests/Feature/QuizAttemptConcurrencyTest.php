@@ -91,7 +91,7 @@ class QuizAttemptConcurrencyTest extends TestCase
         }
     }
 
-    public function test_concurrent_retries_save_one_attempt_and_reject_different_answers(): void
+    public function test_concurrent_author_previews_return_results_without_saving(): void
     {
         $user = User::factory()->create();
         $quiz = $user->quizzes()->create(['title' => 'Concurrent']);
@@ -113,7 +113,7 @@ class QuizAttemptConcurrencyTest extends TestCase
                 'chosen_option_id' => $correct->id,
                 'is_correct' => true,
             ]],
-            'is_saved' => true,
+            'is_saved' => false,
         ];
         $workerData = json_encode([
             'user_id' => $user->id, 'quiz_id' => $quiz->id, 'payload' => $payload, 'expected' => $expected,
@@ -172,12 +172,12 @@ class QuizAttemptConcurrencyTest extends TestCase
                 $result = $process->wait();
                 $this->assertTrue($result->successful(), $result->errorOutput().$result->output());
             }
-            $this->assertDatabaseCount('quiz_attempts', 1);
-            $this->assertSame($expected, $quiz->attempts()->sole()->result_snapshot);
+            $this->assertDatabaseCount('quiz_attempts', 0);
 
             $payload['answers'][0]['option_id'] = $wrong->id;
-            $this->actingAs($user)->postJson('/api/quizzes/'.$quiz->id.'/attempts', $payload)->assertConflict();
-            $this->assertDatabaseCount('quiz_attempts', 1);
+            $this->actingAs($user)->postJson('/api/quizzes/'.$quiz->id.'/attempts', $payload)
+                ->assertOk()->assertJsonPath('is_saved', false)->assertJsonPath('score', 0);
+            $this->assertDatabaseCount('quiz_attempts', 0);
         } finally {
             foreach ($processes as $process) {
                 if ($process->running()) {

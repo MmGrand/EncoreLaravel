@@ -5,6 +5,7 @@ import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import DisclosureDropdown from '../components/DisclosureDropdown.vue'
 import OptionDropdown from '../components/OptionDropdown.vue'
+import SuccessNotice from '../components/SuccessNotice.vue'
 import { useConfirm } from '../lib/confirm'
 import { useQuizStore, type QuizListPage, type QuizPublicationMode, type QuizSort, type QuizSummary } from '../stores/quiz'
 
@@ -20,7 +21,8 @@ const publicationOptions: { value: QuizPublicationMode; label: string }[] = [
   { value: 'ranked', label: 'Рейтинговый' },
   { value: 'guest', label: 'Гостевой' },
 ]
-const actionFeedback = ref<{ quizId: number; message: string } | null>(null)
+const actionFeedback = ref<{ quizId: number; message: string; error?: boolean } | null>(null)
+const feedbackVersion = ref(0)
 const actionClass = 'block w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[var(--surface-input)] focus-visible:bg-[var(--surface-input)]'
 const error = ref('')
 const search = ref('')
@@ -132,6 +134,7 @@ async function setPublication(quiz: QuizSummary, published: boolean, mode?: Quiz
     if (index >= 0) store.quizzes[index] = updated
     choosingPublication.value = null
     actionFeedback.value = { quizId: quiz.id, message: updated.is_published ? 'Квиз опубликован.' : 'Квиз снят с публикации.' }
+    feedbackVersion.value++
   } catch {
     error.value = published
       ? 'Не удалось опубликовать квиз. Попробуйте ещё раз.'
@@ -148,8 +151,9 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
     const path = router.resolve({ name, params: { id: quiz.id } }).href
     await navigator.clipboard.writeText(new URL(path, window.location.origin).toString())
     actionFeedback.value = { quizId: quiz.id, message: 'Ссылка скопирована.' }
+    feedbackVersion.value++
   } catch {
-    actionFeedback.value = { quizId: quiz.id, message: 'Не удалось скопировать ссылку.' }
+    actionFeedback.value = { quizId: quiz.id, message: 'Не удалось скопировать ссылку.', error: true }
   }
 }
 </script>
@@ -218,9 +222,12 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
             </template>
           </DisclosureDropdown>
           <p v-if="publishing === quiz.id" role="status" class="muted basis-full text-sm">Сохраняем изменения…</p>
-          <p v-else-if="actionFeedback?.quizId === quiz.id" role="status" class="muted basis-full text-sm">
-            {{ actionFeedback.message }}
-          </p>
+          <template v-else-if="actionFeedback?.quizId === quiz.id">
+            <p v-if="actionFeedback.error" role="alert" class="notice notice-error basis-full">{{ actionFeedback.message }}</p>
+            <SuccessNotice v-else :key="feedbackVersion" @dismiss="actionFeedback = null">
+              {{ actionFeedback.message }}
+            </SuccessNotice>
+          </template>
         </div>
         <form v-if="choosingPublication === quiz.id" class="grid gap-3" @submit.prevent="setPublication(quiz, true, publicationMode)">
           <OptionDropdown :id="`publication-mode-${quiz.id}`" label="Режим публикации" :value="publicationMode"

@@ -2,6 +2,7 @@
 import { ref, watch } from 'vue'
 import axios from 'axios'
 import { RouterLink, useRoute } from 'vue-router'
+import AttemptHistoryTable from '../components/AttemptHistoryTable.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import { useQuizStore, type QuizAttemptHistoryPage } from '../stores/quiz'
 
@@ -50,9 +51,6 @@ function changePage(nextPage: number): void {
   void load()
 }
 
-function formatDate(value: string): string {
-  return new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value))
-}
 </script>
 
 <template>
@@ -81,13 +79,9 @@ function formatDate(value: string): string {
       <div v-if="history.data.length === 0" class="panel">
         <p class="muted">Здесь пока нет завершённых прохождений.</p>
       </div>
-      <ol v-else class="page-stack">
-        <li v-for="attempt in history.data" :key="attempt.id" class="panel">
-          <p class="eyebrow">{{ attempt.user_name ?? 'Пользователь не указан' }}</p>
-          <time :datetime="attempt.created_at" class="muted">{{ formatDate(attempt.created_at) }}</time>
-          <p class="section-title mt-3">Правильных ответов: {{ attempt.score }} из {{ attempt.total }}</p>
-        </li>
-      </ol>
+      <div v-else class="panel">
+        <AttemptHistoryTable label="Результаты игроков" :attempts="history.data" show-player />
+      </div>
       <nav v-if="history.meta.last_page > 1" aria-label="Страницы истории" class="editor-actions">
         <button type="button" class="button button-secondary" :disabled="page <= 1" @click="changePage(page - 1)">Назад</button>
         <span>Страница {{ history.meta.current_page }} из {{ history.meta.last_page }}</span>

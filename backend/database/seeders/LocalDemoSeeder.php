@@ -1,0 +1,160 @@
+<?php
+
+namespace Database\Seeders;
+
+use App\Models\Quiz;
+use App\Models\User;
+use App\Services\QuizAudio;
+use Illuminate\Database\Seeder;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
+use RuntimeException;
+
+class LocalDemoSeeder extends Seeder
+{
+    private const MELODIES = [
+        'Восходящая гамма' => [60, 62, 64, 67, 69, 72, 74, 76],
+        'Нисходящая гамма' => [79, 76, 74, 72, 69, 67, 64, 60],
+        'Чередование нот' => [60, 67, 60, 67, 62, 69, 62, 69],
+    ];
+
+    public function run(QuizAudio $audio): void
+    {
+        if (! app()->environment('local')) {
+            throw new RuntimeException('Демо-данные можно добавить только при APP_ENV=local.');
+        }
+
+        $author = $this->user('author', 'Мира Ветрова', [
+            'bio' => 'Собираю квизы из коротких мелодий.',
+            'favorite_artist' => 'Синтезатор Encore',
+            'favorite_genres' => ['pop', 'jazz'],
+            'is_profile_public' => true,
+        ]);
+        $firstPlayer = $this->user('player', 'Алексей Орлов', ['is_profile_public' => true]);
+        $secondPlayer = $this->user('listener', 'Софья Лебедева');
+        $this->user('new-player', 'Новый игрок');
+
+        $this->createQuiz($audio, $author, '[Демо] Мелодии на слух', Quiz::PUBLICATION_RANKED, 0, [[$firstPlayer, 3, 12500], [$secondPlayer, 2, 18100]]);
+        $this->createQuiz($audio, $author, '[Демо] Угадай исполнителя', Quiz::PUBLICATION_GUEST, 5);
+        $this->createQuiz($audio, $author, '[Демо] Черновик музыкального квиза', null, -5);
+    }
+
+    /**
+     * @param  array<string, mixed>  $profile
+     */
+    private function user(string $login, string $name, array $profile = []): User
+    {
+        return User::query()->firstOrCreate(
+            ['email' => "encore-demo-$login@example.test"],
+            ['name' => $name, 'password' => 'encore-demo', ...$profile],
+        );
+    }
+
+    /**
+     * @param  list<array{User, int, int}>  $results
+     */
+    private function createQuiz(QuizAudio $audio, User $author, string $title, ?string $mode, int $transpose, array $results = []): void
+    {
+        if ($author->quizzes()->where('title', $title)->exists()) {
+            return;
+        }
+
+        $paths = array_map(fn (): string => $audio->reserve(), array_values(self::MELODIES));
+        DB::transaction(function () use ($author, $title, $mode, $transpose, $results, $paths): void {
+            $author->newQuery()->lockForUpdate()->findOrFail($author->id);
+            if ($author->quizzes()->where('title', $title)->exists()) {
+                return;
+            }
+
+            $quiz = $author->quizzes()->create([
+                'title' => $title,
+                'description' => 'Три сгенерированные мелодии для локальной проверки Encore.',
+                'answer_mode' => $mode === Quiz::PUBLICATION_GUEST ? 'text' : 'choice',
+            ]);
+            $quiz->forceFill([
+                'is_published' => $mode !== null,
+                'publication_mode' => $mode,
+                'questions_locked_at' => $results === [] ? null : now()->subDays(3),
+            ])->save();
+            $this->createQuestions($quiz, $paths, $transpose);
+
+            foreach ($results as $index => [$player, $score, $duration]) {
+                $quiz->attempts()->create([
+                    'user_id' => $player->id,
+                    'score' => $score,
+                    'total' => count(self::MELODIES),
+                    'duration_ms' => $duration,
+                    'created_at' => now()->subDays($index + 1),
+                ]);
+            }
+        });
+    }
+
+    /**
+     * @param  list<string>  $paths
+     */
+    private function createQuestions(Quiz $quiz, array $paths, int $transpose): void
+    {
+        $disk = Storage::disk('s3');
+        $labels = array_keys(self::MELODIES);
+        $textMode = $quiz->answer_mode === 'text';
+
+        foreach ($labels as $position => $label) {
+            $path = $paths[$position];
+            DB::table('audio_deletions')->where('object_key', $path)->lockForUpdate()->firstOrFail();
+            if (! $disk->put($path, $this->wave(self::MELODIES[$label], $transpose), ['ContentType' => 'audio/wav'])) {
+                throw new RuntimeException('Не удалось записать демо-аудио в локальное хранилище.');
+            }
+
+            $question = $quiz->questions()->create([
+                'text' => $textMode
+                    ? 'Угадайте имя исполнителя по мелодии: «Восходящая гамма», «Нисходящая гамма» или «Чередование нот».'
+                    : 'Как меняются ноты в этой мелодии?',
+                'position' => $position,
+                'audio_path' => $path,
+                'audio_duration_ms' => 20000,
+                'text_answer' => $textMode ? [
+                    'artist' => $label,
+                    'song_title' => 'Этюд №'.($position + 1),
+                    'alternatives' => [],
+                    'excluded' => [],
+                ] : null,
+            ]);
+            if (! $textMode) {
+                foreach ($labels as $index => $option) {
+                    $question->options()->create([
+                        'text' => $option,
+                        'position' => $index,
+                        'is_correct' => $index === $position,
+                    ]);
+                }
+            }
+
+            DB::table('audio_deletions')->where('object_key', $path)->delete();
+        }
+    }
+
+    /**
+     * @param  list<int>  $notes
+     */
+    private function wave(array $notes, int $transpose): string
+    {
+        $sampleRate = 16000;
+        $samplesPerNote = intdiv($sampleRate, 2);
+        $phrase = '';
+
+        foreach ($notes as $note) {
+            $step = 2 * M_PI * 440 * 2 ** (($note + $transpose - 69) / 12) / $sampleRate;
+            for ($sample = 0; $sample < $samplesPerNote; $sample++) {
+                $envelope = min(1, $sample / 160, ($samplesPerNote - 1 - $sample) / 800);
+                $phrase .= pack('v', (int) (sin($step * $sample) * 9500 * $envelope));
+            }
+        }
+
+        $samples = str_repeat($phrase, 5);
+        $size = strlen($samples);
+
+        return 'RIFF'.pack('V', $size + 36).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, $sampleRate, $sampleRate * 2, 2, 16)
+            .'data'.pack('V', $size).$samples;
+    }
+}

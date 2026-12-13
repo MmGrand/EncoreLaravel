@@ -232,6 +232,7 @@ describe('quiz player', () => {
   })
 
   it('marks correct and incorrect choices and waits before submitting the final answer', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { data: { ...quiz, is_owner: true } } })
     vi.mocked(api.post).mockImplementation(async (url) => {
       if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
       if (url === '/quizzes/9/questions/12/answer') return { data: { correct_option_id: 201 } }
@@ -239,7 +240,7 @@ describe('quiz player', () => {
         data: {
           score: 1,
           total: 2,
-          is_saved: true,
+          is_saved: false,
           details: [
             { question_id: 11, correct_option_id: 101, chosen_option_id: 101, is_correct: true },
             { question_id: 12, correct_option_id: 201, chosen_option_id: 202, is_correct: false },
@@ -276,9 +277,9 @@ describe('quiz player', () => {
     }))
     await vi.waitFor(() => expect(container.textContent).toContain('Правильных ответов: 1 из 2'))
     expect(container.textContent).toContain('Правильный ответ: Верно')
-    expect(container.textContent).toContain('В историю сохранён ваш первый результат по этому квизу.')
-    expect(container.querySelector('a[href="/my-attempts"]')?.textContent).toContain('Мои прохождения')
-    expect(container.querySelector('a[href^="/quizzes/9/attempts"]')).toBeNull()
+    expect(container.textContent).toContain('Тренировочное прохождение. Результат не учитывается в рейтинге и статистике.')
+    expect(container.querySelector('a[href="/my-attempts"]')).toBeNull()
+    expect(container.querySelector('a[href^="/quizzes/9/attempts"]')?.textContent).toContain('История прохождений')
   })
 
   it('keeps selected answers when submitting the attempt fails', async () => {
