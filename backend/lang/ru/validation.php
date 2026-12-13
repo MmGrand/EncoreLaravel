@@ -33,6 +33,7 @@ return [
         'favorite_genres' => 'любимые жанры',
         'favorite_genres.*' => 'любимые жанры',
         'profile_theme' => 'обложка',
+        'avatar_key' => 'аватар',
         'is_profile_public' => 'видимость профиля',
     ],
 ];

@@ -31,6 +31,7 @@ class UpdateProfileRequest extends FormRequest
                 'pop', 'rock', 'hip-hop', 'electronic', 'indie', 'jazz', 'classical', 'metal', 'folk', 'soundtracks',
             ])],
             'profile_theme' => ['sometimes', 'required', 'string', Rule::in(['violet', 'mint', 'sunset', 'blue'])],
+            'avatar_key' => ['sometimes', 'nullable', 'string', Rule::in(['vinyl', 'cassette', 'headphones', 'microphone', 'synth', 'speaker'])],
             'is_profile_public' => ['sometimes', 'boolean:strict'],
         ];
     }
