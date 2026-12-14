@@ -112,14 +112,13 @@ class RankedQuizPlay
             $previous = collect($answers)->firstWhere('question_id', $questionId);
             if ($previous !== null) {
                 $previousValue = $previous[$quiz->answer_mode === 'text' ? 'answer_text' : 'chosen_option_id'];
-                abort_if($previousValue !== null && $previousValue !== $value, 409, 'Ответ уже сохранён.');
+                abort_if(($previousValue !== null || ($previous['skipped'] ?? false)) && $previousValue !== $value, 409, 'Ответ уже сохранён.');
 
                 return $this->stateFor($quiz, $session);
             }
 
             $question = $quiz->questions->get(count($answers));
             abort_if($session->finished_at !== null || $session->question_started_at === null || $question?->id !== $questionId, 409, 'Вопрос недоступен для ответа.');
-            abort_if($value === null && $this->elapsed($session) < $question->timeLimitMs(), 409, 'Время на ответ ещё не истекло.');
 
             $this->recordAnswer($quiz, $session, $value);
 
@@ -202,13 +201,13 @@ class RankedQuizPlay
         $answers = json_decode($session->answers, true, flags: JSON_THROW_ON_ERROR);
         $question = $quiz->questions->get(count($answers));
         $elapsed = $this->elapsed($session);
-        $detail = $this->evaluator->evaluateQuestion($question, $value);
-        if ($elapsed >= $question->timeLimitMs() && $value !== null) {
-            $detail = $this->evaluator->evaluateQuestion($question, null);
-        }
+        $limit = $question->timeLimitMs();
+        $skipped = $value === null && $elapsed < $limit;
+        $detail = $this->evaluator->evaluateQuestion($question, $elapsed < $limit ? $value : null);
         $answers[] = [
             ...$detail,
-            'duration_ms' => min($elapsed, $question->timeLimitMs()),
+            ...($skipped ? ['skipped' => true] : []),
+            'duration_ms' => $skipped ? $limit : min($elapsed, $limit),
         ];
         $finished = count($answers) === $quiz->questions->count();
         DB::table('quiz_play_sessions')->where('id', $session->id)->update([

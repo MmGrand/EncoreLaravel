@@ -43,7 +43,13 @@ class Deezer
 
     public function readyPreview(int $id): string
     {
-        $url = $this->playback($id);
+        return $this->readyTrack($id)['playback_url'];
+    }
+
+    public function readyTrack(int $id): array
+    {
+        $track = $this->track($id);
+        $url = $track['playback_url'];
         try {
             $response = Http::withoutRedirecting()->connectTimeout(3)->timeout(5)->head($url);
         } catch (ConnectionException) {
@@ -51,7 +57,7 @@ class Deezer
         }
         abort_unless($response->successful(), 503, 'Превью недоступно. Попробуйте ещё раз.');
 
-        return $url;
+        return $track;
     }
 
     private function mediaUrl(mixed $url): ?string

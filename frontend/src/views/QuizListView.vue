@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { isAxiosError } from 'axios'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -15,6 +16,7 @@ const router = useRouter()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
 const publishing = ref<number | null>(null)
+const submitting = ref<number | null>(null)
 const choosingPublication = ref<number | null>(null)
 const publicationMode = ref<QuizPublicationMode>('ranked')
 const publicationOptions: { value: QuizPublicationMode; label: string }[] = [
@@ -131,7 +133,7 @@ async function setPublication(quiz: QuizSummary, published: boolean, mode?: Quiz
       ? await store.setPublication(quiz.id, published, mode)
       : await store.setPublication(quiz.id, published)
     const index = store.quizzes.findIndex((item) => item.id === quiz.id)
-    if (index >= 0) store.quizzes[index] = updated
+    if (index >= 0) store.quizzes[index] = { ...updated, daily_submission: store.quizzes[index]?.daily_submission }
     choosingPublication.value = null
     actionFeedback.value = { quizId: quiz.id, message: updated.is_published ? 'Квиз опубликован.' : 'Квиз снят с публикации.' }
     feedbackVersion.value++
@@ -141,6 +143,23 @@ async function setPublication(quiz: QuizSummary, published: boolean, mode?: Quiz
       : 'Не удалось снять квиз с публикации. Попробуйте ещё раз.'
   } finally {
     publishing.value = null
+  }
+}
+
+async function submitForDaily(id: number): Promise<void> {
+  submitting.value = id
+  actionFeedback.value = null
+  try {
+    const submission = await store.submitForDaily(id)
+    const quiz = store.quizzes.find(item => item.id === id)
+    if (quiz) quiz.daily_submission = submission
+  } catch (error) {
+    const message = isAxiosError(error) && error.response?.status === 422
+      ? 'Для квиза дня нужно ровно 10 вопросов.'
+      : 'Не удалось отправить заявку. Попробуйте ещё раз.'
+    actionFeedback.value = { quizId: id, message, error: true }
+  } finally {
+    submitting.value = null
   }
 }
 
@@ -195,6 +214,11 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
           <p class="eyebrow">{{ quiz.publication_mode === 'guest' ? 'Гостевой квиз' : 'Квиз' }}</p>
           <h2 class="section-title mt-3">{{ quiz.title }}</h2>
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
+          <p v-if="quiz.daily_submission" class="muted mt-2 text-sm" role="status">
+            {{ quiz.daily_submission.status === 'scheduled'
+              ? `Квиз дня назначен на ${quiz.daily_submission.date?.split('-').reverse().join('.')}.`
+              : quiz.daily_submission.status === 'pending' ? 'Заявка на квиз дня на рассмотрении.' : 'Заявка на квиз дня отклонена.' }}
+          </p>
         </div>
         <div class="quiz-card-actions justify-between">
           <RouterLink :to="{ name: quiz.is_published && quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play', params: { id: quiz.id }, query: route.query }"
@@ -216,12 +240,15 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
               <button v-if="quiz.is_published" type="button" :class="actionClass" @click="close(); copyShareLink(quiz)">
                 Скопировать ссылку
               </button>
+              <button v-if="!quiz.daily_submission" type="button" :class="actionClass" :disabled="submitting !== null"
+                @click="close(); submitForDaily(quiz.id)">Предложить для квиза дня</button>
               <hr class="my-0.5 border-[var(--border)]">
               <button type="button" :disabled="deleting !== null" :class="actionClass" class="text-[var(--danger)]"
                 @click="close(); remove(quiz.id)">Удалить</button>
             </template>
           </DisclosureDropdown>
           <p v-if="publishing === quiz.id" role="status" class="muted basis-full text-sm">Сохраняем изменения…</p>
+          <p v-else-if="submitting === quiz.id" role="status" class="muted basis-full text-sm">Отправляем заявку…</p>
           <template v-else-if="actionFeedback?.quizId === quiz.id">
             <p v-if="actionFeedback.error" role="alert" class="notice notice-error basis-full">{{ actionFeedback.message }}</p>
             <SuccessNotice v-else :key="feedbackVersion" @dismiss="actionFeedback = null">

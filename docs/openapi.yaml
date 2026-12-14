@@ -260,7 +260,7 @@ paths:
       tags: [Quizzes]
       operationId: listPublishedQuizzes
       summary: Получить каталог опубликованных квизов
-      description: Страница содержит не более 10 опубликованных квизов; доступна только вошедшим пользователям.
+      description: Страница содержит не более 10 опубликованных квизов. Ежедневные выпуски доступны отдельно. Каталог требует входа.
       security:
         - sessionCookie: []
       parameters:
@@ -292,6 +292,25 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /api/daily-quizzes/today:
+    get:
+      tags: [Quizzes]
+      operationId: getDailyQuizzes
+      summary: Получить текущие ежедневные выпуски
+      description: Дата меняется в 00:00 по Москве. Каждый из двух слотов может быть пустым.
+      security: []
+      responses:
+        '200':
+          description: Общая для всех пара выпусков на текущую дату
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DailyQuizzes'
 
   /api/my/attempts:
     get:
@@ -328,6 +347,7 @@ paths:
       description: |
         Страница содержит не более 10 квизов. Название ищется как буквальная
         подстрока без учёта регистра. Порядок названий зависит от collation базы.
+        Список включает статус заявки на ежедневный выпуск и содержит только исходные квизы.
       security:
         - sessionCookie: []
       parameters:
@@ -399,6 +419,38 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /api/quizzes/{id}/daily-submission:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    post:
+      tags: [Quizzes]
+      operationId: submitQuizForDailyRelease
+      summary: Предложить свой квиз для выпуска сообщества
+      description: Принимаются квизы из 10 вопросов. Публикация в каталоге не требуется. Повторный запрос возвращает текущее состояние заявки.
+      security:
+        - sessionCookie: []
+          csrfCookie: []
+          csrfHeader: []
+      responses:
+        '200':
+          description: Текущее состояние заявки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyQuizSubmissionEnvelope'
+        '201':
+          description: Заявка принята на рассмотрение
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DailyQuizSubmissionEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          description: В исходном квизе должно быть ровно 10 вопросов
 
   /api/quizzes/{id}/publication:
     parameters:
@@ -812,7 +864,7 @@ paths:
       summary: Начать или восстановить текущий рейтинговый вопрос
       description: |
         Первая команда создаёт попытку и блокирует изменение формата и вопросов квиза.
-        Сервер запускает таймер на 20 секунд для WAV или на 30 секунд для Deezer.
+        Сервер запускает таймер на 30 секунд для WAV и Deezer.
         Перед первым запуском вопроса Deezer сервер проверяет доступность ссылки на CDN.
         При успешном старте возвращается playback_url. Загрузка в браузере входит во время.
         Повторный запрос возвращает тот же вопрос.
@@ -860,8 +912,9 @@ paths:
       description: |
         Первый ответ фиксируется сервером до раскрытия правильного варианта или исполнителя.
         В текстовом формате название песни появится в итогах квиза.
-        Ответ после дедлайна становится пропуском; `null` допустим только после
-        истечения времени. Повтор того же ответа возвращает сохранённое состояние.
+        `null` на начатом вопросе до дедлайна означает ручной пропуск.
+        При пропуске и по истечении времени начисляется ноль баллов, а к рейтинговому времени добавляются 30 секунд.
+        Повтор того же ответа возвращает сохранённое состояние.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -884,7 +937,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Вопрос недоступен, ответ уже изменён или время ещё не истекло
+          description: Вопрос недоступен или ответ уже сохранён
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -1276,7 +1329,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
-          description: Отображаемое имя исполнителя или список соисполнителей через запятую. Засчитывается полная строка или имя любого из списка, с учётом исключений.
+          description: Отображаемое имя исполнителя или список соисполнителей через запятую. Исходное имя исполнителя Deezer считается одним именем, даже если содержит запятую.
         song_title:
           type: string
           minLength: 1
@@ -1356,6 +1409,55 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PlayOption'
+    DailyQuizzes:
+      type: object
+      required: [date, next_release_at, community, automatic]
+      properties:
+        date:
+          type: string
+          format: date
+        next_release_at:
+          type: string
+          format: date-time
+        community:
+          type: object
+          nullable: true
+          required: [quiz_id, title, author]
+          properties:
+            quiz_id:
+              type: integer
+            title:
+              type: string
+            author:
+              type: string
+        automatic:
+          type: object
+          nullable: true
+          required: [quiz_id, title]
+          properties:
+            quiz_id:
+              type: integer
+            title:
+              type: string
+              description: Название темы выпуска.
+    DailyQuizSubmission:
+      type: object
+      nullable: true
+      required: [status, date]
+      properties:
+        status:
+          type: string
+          enum: [pending, scheduled, rejected]
+        date:
+          type: string
+          format: date
+          nullable: true
+    DailyQuizSubmissionEnvelope:
+      type: object
+      required: [data]
+      properties:
+        data:
+          $ref: '#/components/schemas/DailyQuizSubmission'
     Quiz:
       type: object
       required: [id, title, description, answer_mode, is_published, publication_mode, created_at, updated_at]
@@ -1376,6 +1478,8 @@ components:
         questions_locked:
           type: boolean
           description: Вопросы заблокированы после начала рейтингового прохождения.
+        daily_submission:
+          $ref: '#/components/schemas/DailyQuizSubmission'
         creator_name:
           type: string
           description: Имя автора присутствует в каталоге опубликованных квизов.
@@ -1464,6 +1568,9 @@ components:
               type: integer
               minimum: 0
               maximum: 30000
+            skipped:
+              type: boolean
+              description: Присутствует при ручном пропуске до окончания таймера.
     RankedResult:
       type: object
       required: [score, total, duration_ms, details, questions, is_saved]
@@ -1723,17 +1830,19 @@ components:
           type: integer
           nullable: true
           minimum: 1
-          description: ID выбранного варианта или `null` при таймауте
+          description: ID выбранного варианта или `null` при пропуске
         answer_text:
           type: string
           nullable: true
           maxLength: 255
           description: |
-            Введённый исполнитель или `null` при таймауте. При сравнении
-            нормализуются регистр, пробелы, е/ё, дефисы и кавычки. Совпадение
-            с исключением отменяет зачёт. В имени или альтернативе из пяти
-            и более букв или цифр допускается одна вставка, удаление,
-            замена или перестановка соседних символов.
+            Введённый исполнитель или null при пропуске. При сравнении учитываются
+            варианты регистра, е/ё, латинские диакритические знаки и оформление
+            вроде пробелов, дефисов, точек, кавычек, апострофов и косых черт.
+            Совпадение с нормализованным исключением отменяет зачёт.
+            Для имени или альтернативы из пяти и более букв или цифр
+            допускается одна буквенная опечатка, включая перестановку двух букв.
+            Цифры и значимые символы, например + и &, должны совпадать.
     QuizAttemptRequest:
       type: object
       required: [answers]

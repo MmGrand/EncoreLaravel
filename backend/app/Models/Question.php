@@ -35,7 +35,7 @@ class Question extends Model
 
     public function timeLimitMs(): int
     {
-        return $this->deezer_track ? 30000 : 20000;
+        return 30000;
     }
 
     public function quiz(): BelongsTo

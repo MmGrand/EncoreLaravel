@@ -9,6 +9,51 @@ import QuizListView from './QuizListView.vue'
 
 afterEach(() => vi.useRealTimers())
 
+describe('community quiz submission', () => {
+  it('shows the request failure and lets the author retry until the submission is pending', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const store = useQuizStore()
+    vi.spyOn(store, 'loadList').mockResolvedValue({
+      data: [{ id: 8, title: 'Квиз автора', description: null, is_published: false }],
+      meta: { current_page: 1, last_page: 1, total: 1 },
+    })
+    const submit = vi.spyOn(store, 'submitForDaily').mockRejectedValueOnce(new Error('Offline'))
+      .mockResolvedValue({ status: 'pending', date: null })
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: QuizListView },
+        { path: '/new', name: 'quiz-create', component: { template: '<div />' } },
+        { path: '/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
+        { path: '/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
+        { path: '/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
+      ],
+    })
+    await router.push('/')
+    await router.isReady()
+    const container = document.createElement('div')
+    document.body.appendChild(container)
+    const app = createApp({ template: '<RouterView />' }).use(pinia).use(router)
+    app.mount(container)
+    await vi.waitFor(() => expect(container.querySelector('details')).not.toBeNull())
+    const submitButton = () => Array.from(container.querySelectorAll<HTMLButtonElement>('details button'))
+      .find(button => button.textContent?.trim() === 'Предложить для квиза дня')
+
+    container.querySelector<HTMLElement>('summary')!.click()
+    submitButton()!.click()
+    await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toContain('Не удалось отправить заявку'))
+    container.querySelector<HTMLElement>('summary')!.click()
+    submitButton()!.click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Заявка на квиз дня на рассмотрении.'))
+    expect(submit).toHaveBeenCalledWith(8)
+    expect(submitButton()).toBeUndefined()
+    app.unmount()
+    container.remove()
+  })
+})
+
 describe('quiz deletion', () => {
   it('deletes only after confirmation', async () => {
     const pinia = createPinia()

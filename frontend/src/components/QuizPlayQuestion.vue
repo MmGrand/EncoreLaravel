@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AudioPlayer from './AudioPlayer.vue'
-import { questionTimeMs, type QuizPlayQuestion, type QuizTextFeedback } from '../stores/quiz'
+import { QUESTION_TIME_MS, type QuizPlayQuestion, type QuizTextFeedback } from '../stores/quiz'
 
 const props = defineProps<{
   title: string
@@ -16,14 +16,16 @@ const props = defineProps<{
   submittedText?: string | null
   textFeedback?: QuizTextFeedback | null
   canAnswer: boolean
+  canSkip: boolean
+  skipped?: boolean
   ranked: boolean
   beforePlay?: () => Promise<void | string>
   loadPlaybackUrl?: () => Promise<string>
 }>()
-const emit = defineEmits<{ started: []; answer: [value: number | string] }>()
+const emit = defineEmits<{ started: []; answer: [value: number | string | null] }>()
 const text = ref('')
 const textMode = computed(() => props.question.answer_mode === 'text')
-const timedOut = computed(() => props.answered &&
+const timedOut = computed(() => props.answered && !props.skipped &&
   (textMode.value ? props.submittedText === null : props.selectedOptionId === null))
 
 watch(() => props.question.id, () => { text.value = '' })
@@ -55,13 +57,13 @@ function submitText(): void {
     <div class="play-timer" :class="{ 'play-timer-low': remainingMs <= 5000 && !answered }">
       <div class="play-timer-line">
         <span class="play-eyebrow">
-          {{ timedOut ? 'ВРЕМЯ ВЫШЛО' : answered ? 'ОТВЕТ ПРИНЯТ' : timerStarted ? 'ВРЕМЯ НА ОТВЕТ' : 'НАЖМИТЕ PLAY ДЛЯ СТАРТА' }}
+          {{ skipped ? 'ВОПРОС ПРОПУЩЕН' : timedOut ? 'ВРЕМЯ ВЫШЛО' : answered ? 'ОТВЕТ ПРИНЯТ' : timerStarted ? 'ВРЕМЯ НА ОТВЕТ' : 'НАЖМИТЕ PLAY ДЛЯ СТАРТА' }}
         </span>
-        <strong role="timer" aria-live="off">{{ timedOut ? 0 : answered ? '✓' : Math.ceil(remainingMs / 1000) }}</strong>
+        <strong role="timer" aria-live="off">{{ timedOut || skipped ? 0 : answered ? '✓' : Math.ceil(remainingMs / 1000) }}</strong>
       </div>
       <div class="play-timer-track" role="progressbar" aria-label="Оставшееся время на ответ"
-        :aria-valuemin="0" :aria-valuemax="questionTimeMs(question) / 1000" :aria-valuenow="answered ? 0 : Math.ceil(remainingMs / 1000)">
-        <span :style="{ width: `${Math.min(100, Math.max(0, remainingMs * 100 / questionTimeMs(question)))}%` }" />
+        :aria-valuemin="0" :aria-valuemax="QUESTION_TIME_MS / 1000" :aria-valuenow="answered ? 0 : Math.ceil(remainingMs / 1000)">
+        <span :style="{ width: `${answered ? 0 : Math.min(100, Math.max(0, remainingMs * 100 / QUESTION_TIME_MS))}%` }" />
       </div>
     </div>
 
@@ -89,7 +91,7 @@ function submitText(): void {
       <div v-if="textFeedback" class="grid gap-1" role="status">
         <p v-if="submittedText !== null && submittedText !== undefined">Ваш ответ: {{ submittedText }}</p>
         <p :class="textFeedback.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
-          {{ textFeedback.is_correct ? 'Верно!' : timedOut ? 'Ответ не отправлен.' : 'Ответ не засчитан.' }}
+          {{ textFeedback.is_correct ? 'Верно!' : skipped ? 'Ответ пропущен.' : timedOut ? 'Ответ не отправлен.' : 'Ответ не засчитан.' }}
         </p>
         <p class="play-correct-answer">Исполнитель: {{ textFeedback.correct_artist }}</p>
       </div>
@@ -118,6 +120,8 @@ function submitText(): void {
     <p v-if="correctOptionId !== null" role="status" class="play-answer-correct">
       {{ selectedOptionId === correctOptionId ? 'Верно!' : `Правильный ответ: ${question.options.find(option => option.id === correctOptionId)?.text ?? 'Вариант недоступен'}` }}
     </p>
+    <button v-if="!answered" type="button" class="button button-secondary play-next"
+      :disabled="!canSkip" @click="emit('answer', null)">Пропустить</button>
     <slot />
   </div>
 </template>

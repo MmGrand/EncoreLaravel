@@ -28,7 +28,7 @@ class QuizStatisticsReader
         $questions = (int) $totals->questions;
 
         return [
-            'quiz_count' => $user->quizzes()->count(),
+            'quiz_count' => $user->quizzes()->whereDoesntHave('dailyRelease')->count(),
             'attempt_count' => (int) $totals->attempts_count,
             'correct_percentage' => $questions === 0 ? null : (int) round((int) $totals->correct * 100 / $questions),
             'recent_attempts' => $recent,

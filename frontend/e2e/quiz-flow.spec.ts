@@ -16,8 +16,8 @@ test('shows local demo history on desktop and mobile and plays a generated melod
   ], { cwd: root })
 
   await page.goto('/login?redirect=/my-attempts')
-  await page.getByLabel('Электронная почта').fill('encore-demo-author@example.test')
-  await page.locator('input[name="password"]').fill('encore-demo')
+  await page.getByLabel('Электронная почта').fill('test@mail.ru')
+  await page.locator('input[name="password"]').fill('sefa12331')
   await page.getByRole('button', { name: 'Войти', exact: true }).click()
   await page.getByRole('tab', { name: 'Прохождения моих квизов' }).click()
 
@@ -39,7 +39,7 @@ test('shows local demo history on desktop and mobile and plays a generated melod
   await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
   expect((await audioResponse).ok()).toBe(true)
   await expect.poll(() => page.evaluate(() => document.querySelector('audio')?.currentTime ?? 0)).toBeGreaterThan(0)
-  await expect(page.locator('audio')).toHaveJSProperty('duration', 20)
+  await expect(page.locator('audio')).toHaveJSProperty('duration', 30)
 })
 
 test('registers, shares, plays, scores, deletes and cleans up a quiz audio object', async ({ page, browser }) => {
@@ -55,8 +55,8 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   const playerEmail = `e2e-player-${suffix}@example.test`
 
   await page.goto('/')
-  await expect(page.getByRole('heading', { name: 'Угадайте музыку на слух' })).toBeVisible()
-  await page.getByRole('link', { name: 'Выбрать квиз' }).click()
+  await expect(page.getByRole('heading', { name: 'Квизы дня' })).toBeVisible()
+  await page.getByRole('link', { name: 'Каталог', exact: true }).click()
   await expect(page).toHaveURL(/\/login\?redirect=\/catalog$/)
   await page.locator('.brand').click()
   await page.getByRole('link', { name: 'Создать квиз' }).click()
@@ -70,8 +70,8 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
   await expect(page).toHaveURL(`http://localhost:${frontendPort}/`)
 
-  await expect(page.getByRole('heading', { name: 'Угадайте музыку на слух' })).toBeVisible()
-  await expect(page.getByText('Для каталога и создания квизов нужен аккаунт.', { exact: false })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'Квизы дня' })).toBeVisible()
+  await expect(page.getByText('Для игры на рейтинг нужен аккаунт.')).toHaveCount(0)
   await page.getByRole('link', { name: 'Создать квиз' }).click()
   await expect(page).toHaveURL(/\/quizzes\/new$/)
   await page.getByRole('button', { name: 'Редактировать' }).click()
@@ -230,6 +230,10 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
   await quizToDelete.getByText('Действия', { exact: true }).click()
+  await quizToDelete.getByRole('button', { name: 'Предложить для квиза дня' }).click()
+  await expect(quizToDelete.getByRole('alert')).toHaveText('Для квиза дня нужно ровно 10 вопросов.')
+
+  await quizToDelete.getByText('Действия', { exact: true }).click()
   await quizToDelete.getByRole('button', { name: 'Удалить' }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Удалить квиз' }).click()
   await expect(quizToDelete).toHaveCount(0)
@@ -280,6 +284,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
 
   const deletedAudio = await page.request.get(playbackPayload.playback_url)
   expect(deletedAudio.status()).toBe(404)
+
 })
 
 test('plays a published guest quiz without an account or a saved attempt', async ({ page, browser }) => {
@@ -298,7 +303,7 @@ test('plays a published guest quiz without an account or a saved attempt', async
   await page.locator('input[type="file"]').setInputFiles({
     name: 'e2e-guest-tone.wav',
     mimeType: 'audio/wav',
-    buffer: wavFixture(20),
+    buffer: wavFixture(30),
   })
   await page.getByRole('button', { name: 'Применить фрагмент' }).click({ timeout: 20_000 })
   await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')

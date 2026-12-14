@@ -24,15 +24,15 @@ class LocalDemoSeeder extends Seeder
             throw new RuntimeException('Демо-данные можно добавить только при APP_ENV=local.');
         }
 
-        $author = $this->user('author', 'Мира Ветрова', [
+        $author = $this->user('test@mail.ru', 'author', 'Мира Ветрова', [
             'bio' => 'Собираю квизы из коротких мелодий.',
             'favorite_artist' => 'Синтезатор Encore',
             'favorite_genres' => ['pop', 'jazz'],
             'is_profile_public' => true,
         ]);
-        $firstPlayer = $this->user('player', 'Алексей Орлов', ['is_profile_public' => true]);
-        $secondPlayer = $this->user('listener', 'Софья Лебедева');
-        $this->user('new-player', 'Новый игрок');
+        $firstPlayer = $this->user('test2@mail.ru', 'player', 'Алексей Орлов', ['is_profile_public' => true]);
+        $secondPlayer = $this->user('test3@mail.ru', 'listener', 'Софья Лебедева');
+        $this->user('test4@mail.ru', 'new-player', 'Новый игрок');
 
         $this->createQuiz($audio, $author, '[Демо] Мелодии на слух', Quiz::PUBLICATION_RANKED, 0, [[$firstPlayer, 3, 12500], [$secondPlayer, 2, 18100]]);
         $this->createQuiz($audio, $author, '[Демо] Угадай исполнителя', Quiz::PUBLICATION_GUEST, 5);
@@ -42,12 +42,26 @@ class LocalDemoSeeder extends Seeder
     /**
      * @param  array<string, mixed>  $profile
      */
-    private function user(string $login, string $name, array $profile = []): User
+    private function user(string $email, string $legacyLogin, string $name, array $profile = []): User
     {
-        return User::query()->firstOrCreate(
-            ['email' => "encore-demo-$login@example.test"],
-            ['name' => $name, 'password' => 'encore-demo', ...$profile],
-        );
+        return DB::transaction(function () use ($email, $legacyLogin, $name, $profile): User {
+            $existing = User::query()->where('email', $email)->first();
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $legacy = User::query()->where('email', "encore-demo-$legacyLogin@example.test")->lockForUpdate()->first();
+            if ($legacy !== null) {
+                $legacy->update(['email' => $email, 'password' => 'sefa12331']);
+
+                return $legacy;
+            }
+
+            return User::query()->firstOrCreate(
+                ['email' => $email],
+                ['name' => $name, 'password' => 'sefa12331', ...$profile],
+            );
+        });
     }
 
     /**
@@ -112,7 +126,7 @@ class LocalDemoSeeder extends Seeder
                     : 'Как меняются ноты в этой мелодии?',
                 'position' => $position,
                 'audio_path' => $path,
-                'audio_duration_ms' => 20000,
+                'audio_duration_ms' => QuizAudio::FRAGMENT_SECONDS * 1000,
                 'text_answer' => $textMode ? [
                     'artist' => $label,
                     'song_title' => 'Этюд №'.($position + 1),
@@ -140,7 +154,8 @@ class LocalDemoSeeder extends Seeder
     private function wave(array $notes, int $transpose): string
     {
         $sampleRate = 16000;
-        $samplesPerNote = intdiv($sampleRate, 2);
+        $repetitions = 5;
+        $samplesPerNote = intdiv($sampleRate * QuizAudio::FRAGMENT_SECONDS, count($notes) * $repetitions);
         $phrase = '';
 
         foreach ($notes as $note) {
@@ -151,7 +166,7 @@ class LocalDemoSeeder extends Seeder
             }
         }
 
-        $samples = str_repeat($phrase, 5);
+        $samples = str_repeat($phrase, $repetitions);
         $size = strlen($samples);
 
         return 'RIFF'.pack('V', $size + 36).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, $sampleRate, $sampleRate * 2, 2, 16)
