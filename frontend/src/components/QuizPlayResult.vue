@@ -52,7 +52,7 @@ function resultMessage(): string {
         </div>
         <template v-if="'answer_text' in detail">
           <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
-            {{ detail.answer_text === null ? 'Время вышло — ответ не отправлен.' : `Ваш ответ: ${detail.answer_text}` }}
+            {{ detail.skipped ? 'Ответ пропущен.' : detail.answer_text === null ? 'Время вышло — ответ не отправлен.' : `Ваш ответ: ${detail.answer_text}` }}
             <span v-if="detail.answer_text !== null" class="sr-only">{{ detail.is_correct ? 'Засчитан.' : 'Не засчитан.' }}</span>
           </p>
           <p class="play-correct-answer">Исполнитель: {{ detail.correct_artist }}</p>
@@ -60,7 +60,7 @@ function resultMessage(): string {
         </template>
         <template v-else>
           <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
-            {{ detail.chosen_option_id === null ? 'Время вышло — ответ не выбран.' : `Ваш ответ: ${optionText(detail.question_id, detail.chosen_option_id)}` }}
+            {{ detail.skipped ? 'Ответ пропущен.' : detail.chosen_option_id === null ? 'Время вышло — ответ не выбран.' : `Ваш ответ: ${optionText(detail.question_id, detail.chosen_option_id)}` }}
           </p>
           <p v-if="!detail.is_correct" class="play-correct-answer">
             Правильный ответ: {{ optionText(detail.question_id, detail.correct_option_id) }}

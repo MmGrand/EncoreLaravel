@@ -126,6 +126,8 @@ class QuizAttemptEvaluatorTest extends TestCase
     #[TestWith(['Florest', true])]
     #[TestWith(['Fores', true])]
     #[TestWith(['Forets', true])]
+    #[TestWith(['eyruthmics', true])]
+    #[TestWith(['exruthmics', false])]
     #[TestWith(['Farest', true])]
     #[TestWith(['Forast', false])]
     #[TestWith(['forest band', false])]
@@ -137,7 +139,7 @@ class QuizAttemptEvaluatorTest extends TestCase
         $question->text_answer = [
             'artist' => 'Ёлка—"Группа"',
             'song_title' => 'Песня',
-            'alternatives' => ['Ёлки', 'Forest', 'Forast'],
+            'alternatives' => ['Ёлки', 'Forest', 'Forast', 'Eurythmics'],
             'excluded' => ['FORAST'],
         ];
 

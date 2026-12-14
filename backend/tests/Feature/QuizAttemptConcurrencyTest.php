@@ -21,7 +21,7 @@ class QuizAttemptConcurrencyTest extends TestCase
         $quiz->is_published = true;
         $quiz->save();
         $question = $quiz->questions()->create([
-            'text' => 'Question', 'audio_path' => 'quiz-audio/ranked-concurrency.wav', 'audio_duration_ms' => 20000, 'position' => 0,
+            'text' => 'Question', 'audio_path' => 'quiz-audio/ranked-concurrency.wav', 'audio_duration_ms' => 30000, 'position' => 0,
         ]);
         $correct = $question->options()->create(['text' => 'Yes', 'is_correct' => true, 'position' => 0]);
         $question->options()->create(['text' => 'No', 'is_correct' => false, 'position' => 1]);

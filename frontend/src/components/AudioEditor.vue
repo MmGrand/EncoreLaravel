@@ -227,7 +227,7 @@ function applyRange(): boolean {
 
   const start = parseTime(startText.value)
   if (start === null || start + FRAGMENT_DURATION_SECONDS > selectedBuffer.duration) {
-    rangeError.value = 'Укажите начало в формате мм:сс.д так, чтобы 20-секундный фрагмент помещался внутри файла.'
+    rangeError.value = `Укажите начало в формате мм:сс.д так, чтобы ${FRAGMENT_DURATION_SECONDS}-секундный фрагмент помещался внутри файла.`
     return false
   }
   moveSelection(start)
@@ -293,7 +293,7 @@ function prepareFragment(): void {
     const frameCount = sampleRate * FRAGMENT_DURATION_SECONDS
     const endFrame = startFrame + frameCount
     if (endFrame > selectedBuffer.length) {
-      errorMessage.value = '20-секундный фрагмент не помещается внутри файла.'
+      errorMessage.value = `${FRAGMENT_DURATION_SECONDS}-секундный фрагмент не помещается внутри файла.`
       return
     }
     const fragment = new AudioBuffer({
@@ -344,7 +344,7 @@ onBeforeUnmount(() => {
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
         <h2 class="section-title">Аудиофрагмент</h2>
-        <p v-if="!isReady && !isProcessing" class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от 20 секунд до 5 минут.</p>
+        <p v-if="!isReady && !isProcessing" class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от {{ FRAGMENT_DURATION_SECONDS }} секунд до 5 минут.</p>
       </div>
       <label class="button button-secondary cursor-pointer">
         Выбрать файл
@@ -362,7 +362,7 @@ onBeforeUnmount(() => {
     <div v-show="isProcessing || isReady" class="mt-5 space-y-2">
       <div v-if="isReady" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
         <p class="muted">Позиция <span class="ml-1 font-semibold tabular-nums text-(--text)">{{ playbackTime }}</span></p>
-        <p class="muted">Длительность <strong class="ml-1 text-(--text)">20 сек.</strong></p>
+        <p class="muted">Длительность <strong class="ml-1 text-(--text)">{{ FRAGMENT_DURATION_SECONDS }} сек.</strong></p>
       </div>
       <div ref="waveform" class="waveform" />
     </div>

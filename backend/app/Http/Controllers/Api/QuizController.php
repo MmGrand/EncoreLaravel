@@ -48,7 +48,7 @@ class QuizController extends Controller
     public function attempts(Request $request, int $id): JsonResponse
     {
         $quiz = $request->user()->quizzes()->findOrFail($id);
-        Gate::authorize('view', $quiz);
+        Gate::authorize('viewAttempts', $quiz);
         $attempts = $quiz->attempts()->with('user:id,name')
             ->where(fn ($attempts) => $attempts->whereNull('user_id')->orWhere('user_id', '!=', $quiz->user_id))
             ->select(['id', 'user_id', 'score', 'total', 'created_at'])

@@ -188,7 +188,7 @@ describe('quiz player', () => {
       return { data: { data: { ...quiz, ranked: false } } }
     })
     vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question: quiz.questions[0] } })
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question: quiz.questions[0] } })
       .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: { score: 1, total: 1, duration_ms: 1000, details: [{ question_id: 11, chosen_option_id: 101, correct_option_id: 101, is_correct: true, duration_ms: 1000 }], questions: quiz.questions, is_saved: true } } })
     await mount(false)
     await vi.waitFor(() => expect(container.textContent).toContain('Первый вопрос'))
@@ -330,7 +330,7 @@ describe('quiz player', () => {
     })
   })
 
-  it('shows the correct answer after timeout and waits for navigation', async () => {
+  it('reveals the correct answer after a timeout or manual skip and waits for navigation', async () => {
     vi.useFakeTimers()
     vi.mocked(api.post).mockImplementation(async (url) => {
       if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
@@ -353,13 +353,13 @@ describe('quiz player', () => {
     expect(container.textContent).toContain('Первый вопрос')
 
     const timer = container.querySelector('[role="timer"]')
-    expect(timer?.textContent).toBe('20')
+    expect(timer?.textContent).toBe('30')
     await vi.advanceTimersByTimeAsync(5000)
-    expect(timer?.textContent).toBe('20')
+    expect(timer?.textContent).toBe('30')
     button('Воспроизвести трек').click()
     await vi.advanceTimersByTimeAsync(3500)
-    expect(container.querySelector('[role="timer"]')?.textContent).toBe('17')
-    await vi.advanceTimersByTimeAsync(16_500)
+    expect(container.querySelector('[role="timer"]')?.textContent).toBe('27')
+    await vi.advanceTimersByTimeAsync(26_500)
     await nextTick()
     expect(container.textContent).toContain('Первый вопрос')
     expect(container.textContent).toContain('Правильный ответ: Да')
@@ -374,8 +374,9 @@ describe('quiz player', () => {
     expect(container.textContent).not.toContain('Время вышло')
 
     button('Воспроизвести трек').click()
-    await vi.advanceTimersByTimeAsync(20_000)
-    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    button('Пропустить').click()
+    await vi.advanceTimersByTimeAsync(0)
     expect(container.textContent).toContain('Правильный ответ: Верно')
     expect(api.post).not.toHaveBeenCalledWith('/quizzes/9/attempts', expect.anything())
     button('Посмотреть результат').click()
@@ -388,6 +389,7 @@ describe('quiz player', () => {
     expect(container.textContent).toContain('Правильных ответов: 0 из 2')
     expect(container.textContent).toContain('в ней сохранён результат вашего первого прохождения.')
     expect(container.textContent).toContain('Время вышло — ответ не выбран.')
+    expect(container.textContent).toContain('Ответ пропущен.')
   })
 
   it('retains the selected answer and retries a failed answer check', async () => {

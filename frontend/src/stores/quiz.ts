@@ -12,6 +12,23 @@ export interface QuizOption {
 export type QuizAnswerMode = 'choice' | 'text'
 export type QuizPublicationMode = 'ranked' | 'guest'
 
+export interface DailyQuizSubmission {
+  status: 'pending' | 'scheduled' | 'rejected'
+  date: string | null
+}
+
+interface DailyQuizCard {
+  quiz_id: number
+  title: string
+}
+
+export interface DailyQuizzes {
+  date: string
+  next_release_at: string
+  community: (DailyQuizCard & { author: string }) | null
+  automatic: DailyQuizCard | null
+}
+
 export interface QuizTextAnswer {
   artist: string
   song_title: string
@@ -41,6 +58,7 @@ export interface QuizSummary {
   description: string | null
   is_published: boolean
   publication_mode?: QuizPublicationMode | null
+  daily_submission?: DailyQuizSubmission | null
   creator_name?: string
   creator_profile_id?: number | null
 }
@@ -84,9 +102,7 @@ export interface QuizPlayOption {
   position: number
 }
 
-export function questionTimeMs(question?: QuizPlayQuestion | null): number {
-  return question?.audio_source === 'deezer' ? 30000 : 20000
-}
+export const QUESTION_TIME_MS = 30_000
 
 export interface QuizPlayQuestion {
   audio_source?: 'deezer'
@@ -124,15 +140,16 @@ export interface LeaderboardPage {
   meta: { quiz_title: string; current_page: number; last_page: number; total: number }
 }
 
-export type QuizAttemptAnswer = { question_id: number } &
-  ({ option_id: number | null } | { answer_text: string | null })
+type QuizAnswer = { option_id: number | null } | { answer_text: string | null }
+
+export type QuizAttemptAnswer = { question_id: number } & QuizAnswer
 
 export interface QuizTextFeedback {
   correct_artist: string
   is_correct: boolean
 }
 
-export type QuizAttemptDetail = { question_id: number; is_correct: boolean; deezer_track?: DeezerTrack } & (
+export type QuizAttemptDetail = { question_id: number; is_correct: boolean; deezer_track?: DeezerTrack; skipped?: boolean } & (
   | { correct_option_id: number; chosen_option_id: number | null }
   | (QuizTextFeedback & { answer_text: string | null; song_title?: string })
 )
@@ -218,6 +235,16 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data
   }
 
+  async function loadDaily(): Promise<DailyQuizzes> {
+    const response = await api.get<{ data: DailyQuizzes }>('/daily-quizzes/today')
+    return response.data.data
+  }
+
+  async function submitForDaily(id: number): Promise<DailyQuizSubmission> {
+    const response = await api.post<{ data: DailyQuizSubmission }>(`/quizzes/${id}/daily-submission`)
+    return response.data.data
+  }
+
   async function setPublication(id: number, published: boolean, publicationMode?: QuizPublicationMode): Promise<QuizSummary> {
     const response = await api.put<{ data: QuizSummary }>(`/quizzes/${id}/publication`, {
       published,
@@ -255,8 +282,7 @@ export const useQuizStore = defineStore('quiz', () => {
     return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions`)).data
   }
 
-  async function answerRankedQuestion(id: number, questionId: number, answer: number | string): Promise<RankedPlayState> {
-    const payload = typeof answer === 'string' ? { answer_text: answer } : { option_id: answer }
+  async function answerRankedQuestion(id: number, questionId: number, payload: QuizAnswer): Promise<RankedPlayState> {
     return (await api.post<RankedPlayState>(`/quizzes/${id}/ranked-play/questions/${questionId}/answer`, payload)).data
   }
 
@@ -326,6 +352,8 @@ export const useQuizStore = defineStore('quiz', () => {
     current,
     loadList,
     loadCatalog,
+    loadDaily,
+    submitForDaily,
     setPublication,
     loadStatistics,
     load,

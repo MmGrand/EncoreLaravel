@@ -5,7 +5,7 @@ import QuizPlayQuestion from '../components/QuizPlayQuestion.vue'
 import QuizPlayResult from '../components/QuizPlayResult.vue'
 import RankedQuizPlay from '../components/RankedQuizPlay.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import { questionTimeMs, useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
+import { QUESTION_TIME_MS, useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
 
 const props = defineProps<{ guest?: boolean }>()
 const route = useRoute()
@@ -21,7 +21,8 @@ const revealingAnswer = ref(false)
 const revealError = ref('')
 const correctOptionId = ref<number | null>(null)
 const textFeedback = ref<QuizTextFeedback | null>(null)
-const remainingTimeMs = ref(questionTimeMs())
+const remainingTimeMs = ref(QUESTION_TIME_MS)
+const skippedQuestions = new Set<number>()
 const timerStarted = ref(false)
 const replay = ref(0)
 let loadGeneration = 0
@@ -46,7 +47,7 @@ function startQuestionTimer(): void {
   if (!question || timerStarted.value || hasAnsweredCurrent.value || result.value) return
 
   stopQuestionTimer()
-  timerDeadline = Date.now() + questionTimeMs(question)
+  timerDeadline = Date.now() + QUESTION_TIME_MS
   timerStarted.value = true
   questionTimer = setInterval(() => {
     remainingTimeMs.value = Math.max(timerDeadline - Date.now(), 0)
@@ -91,7 +92,7 @@ async function revealAnswer(): Promise<void> {
 function resetQuestionTimer(): void {
   stopQuestionTimer()
   timerStarted.value = false
-  remainingTimeMs.value = questionTimeMs(currentQuestion.value)
+  remainingTimeMs.value = QUESTION_TIME_MS
   correctOptionId.value = null
   textFeedback.value = null
   revealError.value = ''
@@ -102,6 +103,7 @@ watch([() => route.params.id, () => props.guest, replay], async ([routeId, guest
   resetQuestionTimer()
   quiz.value = null
   answers.value = {}
+  skippedQuestions.clear()
   currentIndex.value = 0
   result.value = null
   error.value = ''
@@ -142,9 +144,10 @@ function nextQuestion(): void {
   currentIndex.value += 1
 }
 
-function answerQuestion(answer: number | string): void {
+function answerQuestion(answer: number | string | null): void {
   if (!currentQuestion.value || result.value || !canAnswer.value || Date.now() >= timerDeadline) return
   answers.value[currentQuestion.value.id] = answer
+  if (answer === null) skippedQuestions.add(currentQuestion.value.id)
   stopQuestionTimer()
   void revealAnswer()
 }
@@ -167,7 +170,12 @@ async function submit(): Promise<void> {
         ? { question_id: question.id, answer_text: typeof answer === 'string' ? answer : null }
         : { question_id: question.id, option_id: typeof answer === 'number' ? answer : null }
     }), attemptKey, props.guest)
-    if (generation === loadGeneration) result.value = submitted
+    if (generation === loadGeneration) {
+      result.value = {
+        ...submitted,
+        details: submitted.details.map(detail => skippedQuestions.has(detail.question_id) ? { ...detail, skipped: true } : detail),
+      }
+    }
   } catch {
     if (generation === loadGeneration) {
       error.value = currentQuiz.questions.some(question => question.answer_mode === 'text')
@@ -218,7 +226,8 @@ async function startPractice(): Promise<void> {
       :remaining-ms="remainingTimeMs" :timer-started="timerStarted" :answered="hasAnsweredCurrent"
       :selected-option-id="typeof currentAnswer === 'string' ? undefined : currentAnswer" :correct-option-id="correctOptionId"
       :submitted-text="typeof currentAnswer === 'number' ? undefined : currentAnswer" :text-feedback="textFeedback"
-      :can-answer="canAnswer" :ranked="false" :load-playback-url="guest ? loadGuestAudio : undefined"
+      :can-answer="canAnswer" :can-skip="canAnswer" :skipped="hasAnsweredCurrent && skippedQuestions.has(currentQuestion.id)"
+      :ranked="false" :load-playback-url="guest ? loadGuestAudio : undefined"
       @started="startQuestionTimer" @answer="answerQuestion">
       <p v-if="revealingAnswer" role="status" class="muted">Загружаем правильный ответ…</p>
       <p v-if="revealError" role="alert" class="notice notice-error">{{ revealError }}</p>

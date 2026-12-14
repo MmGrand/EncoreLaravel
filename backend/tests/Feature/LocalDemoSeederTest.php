@@ -7,6 +7,7 @@ use App\Models\Quiz;
 use App\Models\User;
 use Database\Seeders\LocalDemoSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use RuntimeException;
@@ -20,6 +21,7 @@ class LocalDemoSeederTest extends TestCase
     {
         $disk = Storage::fake('s3');
         $existing = User::factory()->create();
+        $legacy = User::factory()->create(['email' => 'encore-demo-author@example.test']);
         $this->app->instance('env', 'local');
         try {
             $this->seed(LocalDemoSeeder::class);
@@ -41,10 +43,14 @@ class LocalDemoSeederTest extends TestCase
             $wave = $disk->get($file);
             $this->assertSame('RIFF', substr($wave, 0, 4));
             $this->assertSame('WAVE', substr($wave, 8, 4));
-            $this->assertSame(640044, strlen($wave));
+            $this->assertSame(960044, strlen($wave));
         }
 
-        $author = User::query()->where('email', 'encore-demo-author@example.test')->sole();
+        $author = User::query()->where('email', 'test@mail.ru')->sole();
+        $this->assertSame($legacy->id, $author->id);
+        foreach (['test@mail.ru', 'test2@mail.ru', 'test3@mail.ru', 'test4@mail.ru'] as $email) {
+            $this->assertTrue(Hash::check('sefa12331', User::query()->where('email', $email)->sole()->password));
+        }
         $ranked = $author->quizzes()->where('publication_mode', Quiz::PUBLICATION_RANKED)->sole();
         $guest = $author->quizzes()->where('publication_mode', Quiz::PUBLICATION_GUEST)->sole();
         $this->assertTrue($ranked->is_published);

@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -48,6 +49,16 @@ class Quiz extends Model
     public function attempts(): HasMany
     {
         return $this->hasMany(QuizAttempt::class);
+    }
+
+    public function dailyRelease(): HasOne
+    {
+        return $this->hasOne(DailyQuizRelease::class);
+    }
+
+    public function dailySubmission(): HasOne
+    {
+        return $this->hasOne(DailyQuizSubmission::class);
     }
 
     protected function casts(): array

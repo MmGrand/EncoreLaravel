@@ -151,7 +151,7 @@ class GuestQuizPlayTest extends TestCase
         return $quiz->questions()->create([
             'text' => 'Name the artist',
             'audio_path' => "quiz-audio/{$quiz->id}.wav",
-            'audio_duration_ms' => 20000,
+            'audio_duration_ms' => 30000,
             'position' => 0,
             'text_answer' => $quiz->answer_mode === 'text' ? [
                 'artist' => 'Katy Perry, Juice J',

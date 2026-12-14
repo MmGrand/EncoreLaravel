@@ -17,7 +17,7 @@ class QuizTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function upload(User $user, string $key, int $frames = 160000): void
+    private function upload(User $user, string $key, int $frames = 240000): void
     {
         $data = str_repeat("\0", $frames * 2);
         $wav = 'RIFF'.pack('V', 36 + strlen($data)).'WAVEfmt '.pack('VvvVVvv', 16, 1, 1, 8000, 16000, 2, 16).'data'.pack('V', strlen($data)).$data;
@@ -198,7 +198,7 @@ class QuizTest extends TestCase
         $data = $this->payload('audio/first.wav');
         $data['questions'][] = $this->payload('audio/second.wav')['questions'][0];
         $created = $this->actingAs($owner)->postJson('/api/quizzes', $data)->assertCreated()->json('data');
-        $this->assertSame(20000, $created['questions'][0]['audio_duration_ms']);
+        $this->assertSame(30000, $created['questions'][0]['audio_duration_ms']);
         $this->assertNotSame('audio/first.wav', $created['questions'][0]['audio_path']);
         $this->actingAs($other)->getJson('/api/quizzes/'.$created['id'])->assertNotFound();
 
@@ -255,7 +255,7 @@ class QuizTest extends TestCase
         AudioUploadIntent::where('object_key', 'audio/expired.wav')->update(['expires_at' => now()->subSecond()]);
         $this->postJson('/api/quizzes', $this->payload('audio/expired.wav'))->assertUnprocessable();
         $this->upload($owner, 'audio/corrupt.wav');
-        Storage::disk('s3')->put('audio/corrupt.wav', str_repeat('x', 320044));
+        Storage::disk('s3')->put('audio/corrupt.wav', str_repeat('x', 480044));
         $this->postJson('/api/quizzes', $this->payload('audio/corrupt.wav'))->assertUnprocessable();
         $this->assertDatabaseCount('quizzes', 1);
     }
@@ -292,7 +292,7 @@ class QuizTest extends TestCase
         $question = $published->questions()->create([
             'text' => 'Вопрос',
             'audio_path' => 'quiz-audio/catalog.wav',
-            'audio_duration_ms' => 20000,
+            'audio_duration_ms' => 30000,
             'position' => 0,
         ]);
         $options = $question->options()->createMany([
@@ -510,7 +510,7 @@ class QuizTest extends TestCase
         $question = $quiz->questions()->create([
             'text' => 'Вопрос',
             'audio_path' => 'quiz-audio/shared.wav',
-            'audio_duration_ms' => 20000,
+            'audio_duration_ms' => 30000,
             'position' => 0,
         ]);
         $options = $question->options()->createMany([
@@ -633,11 +633,11 @@ class QuizTest extends TestCase
     {
         $this->audioDisk();
         $owner = User::factory()->create();
-        $this->upload($owner, 'audio/exact.wav', 160000);
-        $this->upload($owner, 'audio/short.wav', 159999);
+        $this->upload($owner, 'audio/exact.wav', 240000);
+        $this->upload($owner, 'audio/short.wav', 239999);
         $this->upload($owner, 'audio/long.wav', 160001);
         $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/exact.wav'))
-            ->assertCreated()->assertJsonPath('data.questions.0.audio_duration_ms', 20000);
+            ->assertCreated()->assertJsonPath('data.questions.0.audio_duration_ms', 30000);
         $this->postJson('/api/quizzes', $this->payload('audio/short.wav'))->assertUnprocessable()
             ->assertJsonValidationErrors('questions.0.audio_path');
         $this->postJson('/api/quizzes', $this->payload('audio/long.wav'))->assertUnprocessable()

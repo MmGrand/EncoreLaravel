@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import QuizPlayQuestion from './QuizPlayQuestion.vue'
 import QuizPlayResult from './QuizPlayResult.vue'
-import { questionTimeMs, useQuizStore, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
+import { QUESTION_TIME_MS, useQuizStore, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
 
 const props = defineProps<{ quizId: number; title: string }>()
 const emit = defineEmits<{ practice: [] }>()
@@ -42,7 +42,7 @@ function setState(value: RankedPlayState): void {
   }
   completed = null
   if (value.status === 'ready' && value.question !== null) {
-    remaining.value = questionTimeMs(value.question)
+    remaining.value = QUESTION_TIME_MS
     state.value = { status: 'preview', total: value.total, index: 0, question: value.question }
     return
   }
@@ -102,7 +102,7 @@ function nextQuestion(): void {
     error.value = 'Не удалось получить следующий вопрос. Обновите состояние прохождения.'
     return
   }
-  remaining.value = questionTimeMs(state.value.next_question)
+  remaining.value = QUESTION_TIME_MS
   state.value = {
     status: 'preview',
     total: state.value.total,
@@ -111,12 +111,16 @@ function nextQuestion(): void {
   }
 }
 
-async function answer(value: number | string): Promise<void> {
+async function answer(value: number | string | null): Promise<void> {
   if (loading.value || state.value?.status !== 'question') return
   loading.value = true
   error.value = ''
   try {
-    const result = await store.answerRankedQuestion(props.quizId, state.value.question.id, value)
+    const question = state.value.question
+    const payload = question.answer_mode === 'text'
+      ? { answer_text: typeof value === 'string' ? value : null }
+      : { option_id: typeof value === 'number' ? value : null }
+    const result = await store.answerRankedQuestion(props.quizId, question.id, payload)
     if (!disposed) setState(result)
   } catch {
     error.value = 'Не удалось сохранить ответ. Проверьте подключение и повторите попытку.'
@@ -147,6 +151,8 @@ onBeforeUnmount(() => {
     :selected-option-id="choiceFeedback?.chosen_option_id"
     :correct-option-id="choiceFeedback?.correct_option_id ?? null"
     :submitted-text="textFeedback?.answer_text" :text-feedback="textFeedback"
+    :skipped="state.status === 'answered' && state.answer.skipped"
+    :can-skip="state.status === 'question' && !loading && remaining > 0"
     :can-answer="state.status === 'question' && audioStarted && !loading && remaining > 0" :ranked="true"
     :before-play="startPlayback" @started="audioStarted = true" @answer="answer">
     <button v-if="state.status === 'answered' && completed" type="button" class="button button-primary play-next"

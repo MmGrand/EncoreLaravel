@@ -29,7 +29,7 @@ const question = {
   id: 11,
   text: 'Узнайте мелодию',
   audio_path: 'quiz-audio/one.wav',
-  audio_duration_ms: 20000,
+  audio_duration_ms: 30000,
   position: 0,
   options: [{ id: 101, text: 'Да', position: 0 }, { id: 102, text: 'Нет', position: 1 }],
 }
@@ -73,11 +73,33 @@ afterEach(() => {
 })
 
 describe('ranked quiz play', () => {
+  it('lets the player skip a started text question and shows the skip on the results screen', async () => {
+    const textQuestion = { ...question, answer_mode: 'text', options: [] }
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { status: 'ready', total: 1, question: textQuestion } })
+    vi.mocked(api.post)
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question: textQuestion } })
+      .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: {
+        score: 0, total: 1, duration_ms: 30000, questions: [textQuestion], is_saved: true,
+        details: [{ question_id: 11, answer_text: null, correct_artist: 'Eurythmics', is_correct: false, skipped: true, duration_ms: 30000 }],
+      } } })
+    await mount()
+    expect(button('Пропустить').disabled).toBe(true)
+    button('Воспроизвести трек').click()
+    await vi.waitFor(() => expect(button('Пропустить').disabled).toBe(false))
+    button('Пропустить').click()
+
+    await vi.waitFor(() => expect(container.textContent).toContain('ВОПРОС ПРОПУЩЕН'))
+    expect(api.post).toHaveBeenCalledWith('/quizzes/9/ranked-play/questions/11/answer', { answer_text: null })
+    expect(container.textContent).toContain('Исполнитель: Eurythmics')
+    button('Посмотреть результат').click()
+    await vi.waitFor(() => expect(container.textContent).toContain('Ответ пропущен.'))
+  })
+
   it('sends a ranked artist answer and shows song details only on the result screen', async () => {
     const textQuestion = { ...question, answer_mode: 'text', options: [] }
     vi.mocked(api.get).mockResolvedValueOnce({ data: { status: 'ready', total: 1, question: textQuestion } })
     vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question: textQuestion } })
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question: textQuestion } })
       .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: {
         score: 0, total: 1, duration_ms: 1000, questions: [textQuestion], is_saved: true,
         details: [{ question_id: 11, answer_text: 'Кино', correct_artist: 'Сплин',
@@ -101,7 +123,7 @@ describe('ranked quiz play', () => {
 
   it('starts on the server and displays the saved result and exact time', async () => {
     vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question } })
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question } })
       .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: { score: 1, total: 1, duration_ms: 1250, details: [{ question_id: 11, chosen_option_id: 101, correct_option_id: 101, is_correct: true, duration_ms: 1250 }], questions: [question], is_saved: true } } })
     await mount()
     expect(container.textContent).toContain('Узнайте мелодию')
@@ -124,7 +146,7 @@ describe('ranked quiz play', () => {
 
   it('reports an answer error and lets the player refresh the saved state', async () => {
     vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question } })
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question } })
       .mockRejectedValueOnce(new Error('offline'))
     await mount()
     button('Воспроизвести трек').click()
@@ -182,7 +204,7 @@ describe('ranked quiz play', () => {
     vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 2, remaining_ms: 11000, question } })
       .mockResolvedValueOnce({ data: { status: 'answered', index: 0, total: 2, question, next_question: second, answer: { question_id: 11, chosen_option_id: 102, correct_option_id: 101, is_correct: false, duration_ms: 9000 } } })
-      .mockResolvedValueOnce({ data: { status: 'question', index: 1, total: 2, remaining_ms: 20000, question: second } })
+      .mockResolvedValueOnce({ data: { status: 'question', index: 1, total: 2, remaining_ms: 30000, question: second } })
     await mount()
     button('Воспроизвести трек').click()
     await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('input[value="102"]')?.disabled).toBe(false))
@@ -206,8 +228,8 @@ describe('ranked quiz play', () => {
 
   it('shows timeout feedback before the final result', async () => {
     vi.mocked(api.post)
-      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 20000, question } })
-      .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: { score: 0, total: 1, duration_ms: 20000, details: [{ question_id: 11, chosen_option_id: null, correct_option_id: 101, is_correct: false, duration_ms: 20000 }], questions: [question], is_saved: true } } })
+      .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question } })
+      .mockResolvedValueOnce({ data: { status: 'completed', total: 1, result: { score: 0, total: 1, duration_ms: 30000, details: [{ question_id: 11, chosen_option_id: null, correct_option_id: 101, is_correct: false, duration_ms: 30000 }], questions: [question], is_saved: true } } })
     await mount()
     button('Воспроизвести трек').click()
     await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('input[value="102"]')?.disabled).toBe(false))

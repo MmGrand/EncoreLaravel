@@ -14,7 +14,7 @@ class ProfileReader
      */
     public function get(User $user): array
     {
-        $published = $user->quizzes()->where('is_published', true);
+        $published = $user->quizzes()->where('is_published', true)->whereDoesntHave('dailyRelease');
         $totals = $user->attempts()
             ->whereNotNull('duration_ms')
             ->whereHas('quiz', fn (Builder $quiz) => $quiz->where('is_published', true)->where('user_id', '!=', $user->id))

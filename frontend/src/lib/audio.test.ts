@@ -81,9 +81,9 @@ describe('audio limits', () => {
       .toBe('Длительность исходного файла не должна превышать 5 минут.')
   })
 
-  it('rejects source files shorter than 20 seconds and accepts the boundary', () => {
+  it('rejects source files shorter than 30 seconds and accepts the boundary', () => {
     const file = new File(['audio'], 'short.wav')
-    expect(validateSourceFile(file, 19.999)).toBe('Длительность исходного файла должна быть не менее 20 секунд.')
-    expect(validateSourceFile(file, 20)).toBeNull()
+    expect(validateSourceFile(file, 29.999)).toBe('Длительность исходного файла должна быть не менее 30 секунд.')
+    expect(validateSourceFile(file, 30)).toBeNull()
   })
 })

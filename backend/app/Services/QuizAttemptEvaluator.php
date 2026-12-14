@@ -174,8 +174,12 @@ class QuizAttemptEvaluator
             return true;
         }
 
-        return isset($first[$index + 1])
-            && $first[$index] === $second[$index + 1] && $first[$index + 1] === $second[$index]
-            && array_slice($first, $index + 2) === array_slice($second, $index + 2);
+        $last = count($first) - 1;
+        while ($first[$last] === $second[$last]) {
+            $last--;
+        }
+
+        return $first[$index] === $second[$last] && $first[$last] === $second[$index]
+            && array_slice($first, $index + 1, $last - $index - 1) === array_slice($second, $index + 1, $last - $index - 1);
     }
 }
