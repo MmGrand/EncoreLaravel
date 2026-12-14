@@ -97,6 +97,10 @@ class QuizAttemptEvaluator
             $detail['song_title'] = $question->text_answer['song_title'];
         }
 
+        if ($question->deezer_track !== null) {
+            $detail['deezer_track'] = $question->deezer_track;
+        }
+
         return $detail;
     }
 

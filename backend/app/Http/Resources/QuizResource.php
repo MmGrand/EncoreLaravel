@@ -25,6 +25,7 @@ class QuizResource extends JsonResource
                 'id' => $question->id,
                 'text' => $question->text,
                 'audio_path' => $question->audio_path,
+                ...($question->deezer_track ? ['deezer_track' => $question->deezer_track] : []),
                 'audio_duration_ms' => $question->audio_duration_ms,
                 'position' => $question->position,
                 ...($question->text_answer === null ? [] : ['text_answer' => $question->text_answer]),

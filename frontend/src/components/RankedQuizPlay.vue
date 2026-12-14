@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import QuizPlayQuestion from './QuizPlayQuestion.vue'
 import QuizPlayResult from './QuizPlayResult.vue'
-import { useQuizStore, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
+import { questionTimeMs, useQuizStore, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
 
 const props = defineProps<{ quizId: number; title: string }>()
 const emit = defineEmits<{ practice: [] }>()
@@ -42,7 +42,7 @@ function setState(value: RankedPlayState): void {
   }
   completed = null
   if (value.status === 'ready' && value.question !== null) {
-    remaining.value = 20000
+    remaining.value = questionTimeMs(value.question)
     state.value = { status: 'preview', total: value.total, index: 0, question: value.question }
     return
   }
@@ -73,7 +73,7 @@ async function load(): Promise<void> {
   }
 }
 
-async function startPlayback(): Promise<void> {
+async function startPlayback(): Promise<void | string> {
   if (state.value?.status === 'question') return
   if (loading.value || state.value?.status !== 'preview') throw new Error('Вопрос недоступен.')
   const expected = state.value.question
@@ -87,6 +87,7 @@ async function startPlayback(): Promise<void> {
       error.value = 'Вопрос изменился или время вышло. Обновите состояние прохождения.'
       throw new Error(error.value)
     }
+    return result.playback_url
   } catch {
     if (!disposed && !error.value) error.value = 'Не удалось начать вопрос. Попробуйте ещё раз.'
     throw new Error('Не удалось начать воспроизведение.')
@@ -101,7 +102,7 @@ function nextQuestion(): void {
     error.value = 'Не удалось получить следующий вопрос. Обновите состояние прохождения.'
     return
   }
-  remaining.value = 20000
+  remaining.value = questionTimeMs(state.value.next_question)
   state.value = {
     status: 'preview',
     total: state.value.total,

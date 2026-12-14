@@ -19,7 +19,14 @@ export interface QuizTextAnswer {
   excluded: string[]
 }
 
+export interface DeezerTrack {
+  id: number
+  title: string
+  artist: string
+}
+
 export interface QuizQuestion {
+  deezer_track?: DeezerTrack
   id?: number
   text: string
   audio_path: string
@@ -77,7 +84,12 @@ export interface QuizPlayOption {
   position: number
 }
 
+export function questionTimeMs(question?: QuizPlayQuestion | null): number {
+  return question?.audio_source === 'deezer' ? 30000 : 20000
+}
+
 export interface QuizPlayQuestion {
+  audio_source?: 'deezer'
   id: number
   text: string
   audio_path?: string
@@ -103,7 +115,7 @@ export interface RankedResult extends QuizAttemptResult {
 
 export type RankedPlayState =
   | { status: 'ready'; total: number; question: QuizPlayQuestion | null }
-  | { status: 'question'; total: number; index: number; remaining_ms: number; question: QuizPlayQuestion }
+  | { status: 'question'; total: number; index: number; remaining_ms: number; question: QuizPlayQuestion; playback_url?: string }
   | { status: 'answered'; total: number; index: number; question: QuizPlayQuestion; answer: RankedAnswer; next_question: QuizPlayQuestion | null }
   | { status: 'completed'; total: number; result: RankedResult }
 
@@ -120,7 +132,7 @@ export interface QuizTextFeedback {
   is_correct: boolean
 }
 
-export type QuizAttemptDetail = { question_id: number; is_correct: boolean } & (
+export type QuizAttemptDetail = { question_id: number; is_correct: boolean; deezer_track?: DeezerTrack } & (
   | { correct_option_id: number; chosen_option_id: number | null }
   | (QuizTextFeedback & { answer_text: string | null; song_title?: string })
 )

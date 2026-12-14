@@ -5,9 +5,7 @@ import QuizPlayQuestion from '../components/QuizPlayQuestion.vue'
 import QuizPlayResult from '../components/QuizPlayResult.vue'
 import RankedQuizPlay from '../components/RankedQuizPlay.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import { useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
-
-const QUESTION_TIME_SECONDS = 20
+import { questionTimeMs, useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
 
 const props = defineProps<{ guest?: boolean }>()
 const route = useRoute()
@@ -23,7 +21,7 @@ const revealingAnswer = ref(false)
 const revealError = ref('')
 const correctOptionId = ref<number | null>(null)
 const textFeedback = ref<QuizTextFeedback | null>(null)
-const remainingTimeMs = ref(QUESTION_TIME_SECONDS * 1000)
+const remainingTimeMs = ref(questionTimeMs())
 const timerStarted = ref(false)
 const replay = ref(0)
 let loadGeneration = 0
@@ -48,7 +46,7 @@ function startQuestionTimer(): void {
   if (!question || timerStarted.value || hasAnsweredCurrent.value || result.value) return
 
   stopQuestionTimer()
-  timerDeadline = Date.now() + QUESTION_TIME_SECONDS * 1000
+  timerDeadline = Date.now() + questionTimeMs(question)
   timerStarted.value = true
   questionTimer = setInterval(() => {
     remainingTimeMs.value = Math.max(timerDeadline - Date.now(), 0)
@@ -93,7 +91,7 @@ async function revealAnswer(): Promise<void> {
 function resetQuestionTimer(): void {
   stopQuestionTimer()
   timerStarted.value = false
-  remainingTimeMs.value = QUESTION_TIME_SECONDS * 1000
+  remainingTimeMs.value = questionTimeMs(currentQuestion.value)
   correctOptionId.value = null
   textFeedback.value = null
   revealError.value = ''

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import AudioPlayer from './AudioPlayer.vue'
-import type { QuizPlayQuestion, QuizTextFeedback } from '../stores/quiz'
+import { questionTimeMs, type QuizPlayQuestion, type QuizTextFeedback } from '../stores/quiz'
 
 const props = defineProps<{
   title: string
@@ -17,7 +17,7 @@ const props = defineProps<{
   textFeedback?: QuizTextFeedback | null
   canAnswer: boolean
   ranked: boolean
-  beforePlay?: () => Promise<void>
+  beforePlay?: () => Promise<void | string>
   loadPlaybackUrl?: () => Promise<string>
 }>()
 const emit = defineEmits<{ started: []; answer: [value: number | string] }>()
@@ -60,8 +60,8 @@ function submitText(): void {
         <strong role="timer" aria-live="off">{{ timedOut ? 0 : answered ? '✓' : Math.ceil(remainingMs / 1000) }}</strong>
       </div>
       <div class="play-timer-track" role="progressbar" aria-label="Оставшееся время на ответ"
-        :aria-valuemin="0" :aria-valuemax="20" :aria-valuenow="answered ? 0 : Math.ceil(remainingMs / 1000)">
-        <span :style="{ width: `${Math.min(100, Math.max(0, remainingMs / 200))}%` }" />
+        :aria-valuemin="0" :aria-valuemax="questionTimeMs(question) / 1000" :aria-valuenow="answered ? 0 : Math.ceil(remainingMs / 1000)">
+        <span :style="{ width: `${Math.min(100, Math.max(0, remainingMs * 100 / questionTimeMs(question)))}%` }" />
       </div>
     </div>
 
@@ -74,7 +74,8 @@ function submitText(): void {
         :before-play="beforePlay" :load-playback-url="loadPlaybackUrl" @started="emit('started')" />
     </div>
 
-    <p v-if="ranked && !timerStarted && !answered" class="muted text-sm">Таймер запустится при нажатии Play и будет включать загрузку аудио. После начала вопросы квиза нельзя изменить.</p>
+    <p v-if="ranked && question.audio_source === 'deezer' && !answered" class="muted text-sm">Сервер проверит доступность превью перед запуском таймера.</p>
+    <p v-else-if="ranked && !timerStarted && !answered" class="muted text-sm">Таймер запустится при нажатии Play и будет включать загрузку аудио. После начала вопросы квиза нельзя изменить.</p>
     <p v-else-if="ranked && timerStarted && !answered" class="muted text-sm">Таймер запущен и включает загрузку аудио.</p>
     <p v-else-if="!timerStarted && !answered" class="muted text-sm">{{ textMode ? 'Включите аудио, чтобы ввести ответ.' : 'Включите аудио, чтобы выбрать ответ.' }}</p>
     <template v-if="textMode">

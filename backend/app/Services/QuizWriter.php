@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Quiz;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 class QuizWriter
@@ -72,7 +73,8 @@ class QuizWriter
             $input = $questions[$index];
             $options = $input['options'] ?? [];
             $unchanged = isset($input['id']) && (int) $input['id'] === $question->id
-                && $input['text'] === $question->text && $input['audio_path'] === $question->audio_path
+                && $input['text'] === $question->text && ($input['audio_path'] ?? null) === $question->audio_path
+                && ($input['deezer_track'] ?? null) == $question->deezer_track
                 && $this->textAnswer($input) === $this->textAnswer(['text_answer' => $question->text_answer])
                 && count($options) === $question->options->count();
             foreach ($question->options as $optionIndex => $option) {
@@ -91,7 +93,7 @@ class QuizWriter
     {
         DB::transaction(function () use ($user, $quiz): void {
             $quiz = $user->quizzes()->lockForUpdate()->findOrFail($quiz->getKey());
-            foreach ($quiz->questions as $question) {
+            foreach ($quiz->questions->whereNull('deezer_track') as $question) {
                 $this->audio->scheduleDeletion($question->audio_path);
             }
             $quiz->delete();
@@ -100,7 +102,14 @@ class QuizWriter
 
     private function reserveAudio(array $questions): array
     {
-        return array_map(fn () => $this->audio->reserve(), $questions);
+        $reservations = [];
+        foreach ($questions as $i => $item) {
+            if (! isset($item['deezer_track'])) {
+                $reservations[$i] = $this->audio->reserve();
+            }
+        }
+
+        return $reservations;
     }
 
     private function textAnswer(array $question): ?array
@@ -141,18 +150,26 @@ class QuizWriter
         $keepQuestions = [];
         foreach ($questions as $i => $item) {
             $question = isset($item['id']) ? $existing->get($item['id']) : null;
-            if ($question && $item['audio_path'] === $question->audio_path) {
+            $track = $item['deezer_track'] ?? null;
+            if ($track !== null) {
+                abort_unless(config('services.deezer.enabled'), 422, 'Интеграция Deezer отключена.');
+                if (isset($item['audio_path']) && $item['audio_path'] !== $question?->audio_path) {
+                    throw ValidationException::withMessages(["questions.{$i}.audio_path" => 'Некорректный источник превью.']);
+                }
+                $path = $question?->deezer_track ? $question->audio_path : 'preview/'.Str::uuid();
+                $duration = 30000;
+            } elseif ($question && ! $question->deezer_track && $item['audio_path'] === $question->audio_path) {
                 $path = $question->audio_path;
                 $duration = $question->audio_duration_ms;
                 DB::table('audio_deletions')->where('object_key', $reservations[$i])->delete();
             } else {
                 $path = $reservations[$i];
                 $duration = $this->audio->attach($userId, $item['audio_path'], $path, "questions.{$i}.audio_path");
-                if ($question) {
-                    $this->audio->scheduleDeletion($question->audio_path);
-                }
             }
-            $values = ['text' => $item['text'], 'position' => $i, 'audio_path' => $path, 'audio_duration_ms' => $duration, 'text_answer' => $this->textAnswer($item)];
+            if ($question && ! $question->deezer_track && $question->audio_path !== $path) {
+                $this->audio->scheduleDeletion($question->audio_path);
+            }
+            $values = ['text' => $item['text'], 'position' => $i, 'audio_path' => $path, 'deezer_track' => $track, 'audio_duration_ms' => $duration, 'text_answer' => $this->textAnswer($item)];
             if ($question) {
                 $question->update($values);
             } else {
@@ -185,7 +202,9 @@ class QuizWriter
         }
         foreach ($existing as $question) {
             if (! in_array($question->id, $keepQuestions, true)) {
-                $this->audio->scheduleDeletion($question->audio_path);
+                if (! $question->deezer_track) {
+                    $this->audio->scheduleDeletion($question->audio_path);
+                }
                 $question->delete();
             }
         }

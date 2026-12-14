@@ -7,6 +7,7 @@ import draggable from 'vuedraggable'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
 import OptionDropdown from '../components/OptionDropdown.vue'
+import DeezerSearch from '../components/DeezerSearch.vue'
 import QuestionCard from '../components/QuestionCard.vue'
 import { api } from '../lib/api'
 import { SOURCE_AUDIO_ACCEPT } from '../lib/audio'
@@ -14,7 +15,7 @@ import type { AudioTags } from '../lib/audioTags'
 import { useConfirm } from '../lib/confirm'
 import { deleteDraft, newQuestion, prepareQuestion, readDraft, useQuizDraft, writeDraft, type EditorQuestion, type QuizDraft } from '../lib/quizDraft'
 import { useAuthStore } from '../stores/auth'
-import { useQuizStore, type QuizAnswerMode, type QuizQuestion } from '../stores/quiz'
+import { useQuizStore, type DeezerTrack, type QuizAnswerMode, type QuizQuestion } from '../stores/quiz'
 
 const route = useRoute()
 const router = useRouter()
@@ -30,6 +31,7 @@ const ready = ref(false)
 const questionsLocked = ref(false)
 const saving = ref(false)
 const processing = ref(false)
+const searchOpen = ref(false)
 const audioDirty = ref(false)
 const error = ref('')
 const draftError = ref('')
@@ -39,6 +41,7 @@ const activeKey = ref<string | null>(null)
 const pendingDraft = ref<QuizDraft | null>(null)
 const draftConflict = ref(false)
 const questionListMessage = ref('')
+const deezerPreviews = new Map<string, string>()
 const sourceFiles = shallowReactive(new Map<string, File>())
 const titleInput = ref<HTMLInputElement | null>(null)
 const descriptionInput = ref<HTMLTextAreaElement | null>(null)
@@ -157,45 +160,52 @@ function restoreDraft(): void {
 async function discardDraft(): Promise<void> {
   try {
     await deleteDraft(draftKey)
+    deezerPreviews.clear()
     beginEditing()
   } catch {
     draftError.value = 'Не удалось удалить черновик из браузера.'
   }
 }
 
-function addQuestion(): void {
-  const item = newQuestion(answerMode.value)
-  questions.value.push(item)
-  activeKey.value = item.key
-}
-
 function isBlankStarter(item: EditorQuestion): boolean {
   const { question, audio, key } = item
   const answer = question.text_answer
-  return key === starterQuestionKey && !audio && !question.text && !question.audio_path &&
-    question.options.length === 2 &&
+  return key === starterQuestionKey && !sourceFiles.has(key) && !item.sourceName && !audio && !question.text && !question.audio_path &&
+    (question.options.length === 2 || (answerMode.value === 'text' && question.options.length === 0)) &&
     question.options.every((option, index) => !option.text && option.is_correct === (index === 0)) &&
     (!answer || (!answer.artist && !answer.song_title && !answer.alternatives.length && !answer.excluded.length))
 }
 
+function addDeezerQuestion(track: DeezerTrack, preview: string): void {
+  if (activeKey.value || questionsLocked.value || saving.value || processing.value) return
+  const item = newQuestion(answerMode.value)
+  item.question.deezer_track = track
+  deezerPreviews.set(item.key, preview)
+  if (item.question.text_answer) {
+    item.question.text_answer.artist = track.artist
+    item.question.text_answer.song_title = track.title
+  }
+  const first = questions.value[0]
+  if (questions.value.length === 1 && first && isBlankStarter(first)) {
+    questions.value = [item]
+  } else {
+    questions.value.push(item)
+  }
+  activeKey.value = item.key
+}
+
 function importAudio(event: Event): void {
   if (!(event.target instanceof HTMLInputElement) || questionsLocked.value || saving.value || processing.value) return
-  const files = Array.from(event.target.files ?? [])
+  const file = event.target.files?.[0]
   event.target.value = ''
-  if (!files.length) return
+  if (!file) return
 
-  const imported = files.map((file) => {
-    const item = newQuestion(answerMode.value)
-    item.question.text = 'Кто исполняет эту песню?'
-    item.sourceName = file.name
-    sourceFiles.set(item.key, file)
-    return item
-  })
   const [first] = questions.value
-  questions.value = questions.value.length === 1 && first && isBlankStarter(first)
-    ? imported
-    : [...questions.value, ...imported]
-  questionListMessage.value = `Добавлено файлов: ${imported.length}.`
+  const item = questions.value.length === 1 && first && isBlankStarter(first) ? first : newQuestion(answerMode.value)
+  item.sourceName = file.name
+  sourceFiles.set(item.key, file)
+  if (item !== first) questions.value.push(item)
+  activeKey.value = item.key
 }
 
 function confirmAudio(audio: Blob, sourceName?: string, sourceTags?: AudioTags): void {
@@ -230,6 +240,7 @@ async function removeQuestion(index: number): Promise<void> {
   if (currentIndex !== -1) {
     questions.value.splice(currentIndex, 1)
     sourceFiles.delete(key)
+    deezerPreviews.delete(key)
   }
 }
 
@@ -297,7 +308,7 @@ async function save(): Promise<void> {
     return
   }
   const invalid = questions.value.findIndex(({ question, audio }) =>
-    !question.text.trim() || (!question.audio_path && !audio) || !validAnswer(question),
+    !question.text.trim() || (!question.audio_path && !audio && !question.deezer_track) || !validAnswer(question),
   )
   if (invalid !== -1) {
     const item = questions.value[invalid]
@@ -339,6 +350,7 @@ async function save(): Promise<void> {
     }
     quizId = quiz.id
     questionsLocked.value = quiz.questions_locked === true
+    deezerPreviews.clear()
     populate(quiz)
     draftKey = keyFor(quizId)
     activeKey.value = null
@@ -398,6 +410,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('beforeunload', beforeUnload)
   clearTimeout(timer)
   sourceFiles.clear()
+  deezerPreviews.clear()
 })
 </script>
 
@@ -437,7 +450,8 @@ onBeforeUnmount(() => {
           <QuestionCard :key="activeQuestion.key" :question="activeQuestion.question" :number="activeIndex + 1"
             :audio="activeQuestion.audio" :answer-mode="answerMode" :disabled="saving || processing || questionsLocked"
             :source-file="sourceFiles.get(activeQuestion.key)" :source-name="activeQuestion.sourceName"
-            :source-tags="activeQuestion.sourceTags"
+            :source-tags="activeQuestion.sourceTags" :deezer-preview="deezerPreviews.get(activeQuestion.key)"
+            @use-deezer-preview="deezerPreviews.delete(activeQuestion.key)"
             @prepared="confirmAudio" @cancel-replacement="cancelAudioReplacement"
             @processing="processing = $event" @dirty="audioDirty = $event" />
         </template>
@@ -459,18 +473,16 @@ onBeforeUnmount(() => {
           <div class="panel space-y-4">
             <div class="space-y-3">
               <h2 class="section-title">Вопросы</h2>
-              <p v-if="!questionsLocked" id="quiz-audio-import-help" class="muted max-w-prose text-sm">
-                Из каждого выбранного файла получится заготовка вопроса. Откройте её, чтобы выбрать фрагмент и заполнить ответ.
-              </p>
               <div class="editor-actions">
                 <label v-if="!questionsLocked" class="button button-secondary w-full cursor-pointer sm:w-auto">
-                  Создать вопросы из аудио
-                  <input class="sr-only" type="file" multiple aria-describedby="quiz-audio-import-help"
+                  Аудиофайл с компьютера
+                  <input class="sr-only" type="file"
                     :accept="SOURCE_AUDIO_ACCEPT" @change="importAudio" />
                 </label>
-                <button type="button" class="button button-secondary w-full sm:w-auto" :disabled="questionsLocked" @click="addQuestion">Добавить вопрос вручную</button>
+                <button v-if="auth.user?.deezer_enabled && !questionsLocked" type="button" class="button button-secondary" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen">Найти в Deezer</button>
               </div>
             </div>
+            <DeezerSearch v-if="auth.user?.deezer_enabled && searchOpen && !questionsLocked" @select="addDeezerQuestion" />
             <p v-if="!questions.length" class="muted">Вопросов пока нет.</p>
             <p v-else-if="!questionsLocked && questions.length > 1" class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
             <draggable v-model="questions" item-key="key" handle=".question-drag-handle" :animation="150"

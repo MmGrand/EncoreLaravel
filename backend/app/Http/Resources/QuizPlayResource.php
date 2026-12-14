@@ -32,6 +32,7 @@ class QuizPlayResource extends JsonResource
             'text' => $question->text,
             ...($includeAudioPath ? ['audio_path' => $question->audio_path] : []),
             'audio_duration_ms' => $question->audio_duration_ms,
+            ...($question->deezer_track ? ['audio_source' => 'deezer'] : []),
             'position' => $question->position,
             ...($question->text_answer === null ? [] : ['answer_mode' => 'text']),
             'options' => $question->options->map(fn ($option) => [

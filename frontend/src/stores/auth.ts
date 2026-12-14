@@ -7,6 +7,7 @@ export interface User {
   id: number
   name: string
   email: string
+  deezer_enabled?: boolean
 }
 
 interface UserResponse {
