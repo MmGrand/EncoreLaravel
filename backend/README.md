@@ -12,6 +12,10 @@ docker compose run --rm --no-deps api composer install
 docker compose up -d api
 ```
 
+## Пилот Deezer
+
+Включите `DEEZER_ENABLED=true` в `backend/.env` и пересоздайте API-контейнер командой `docker compose up -d --force-recreate api`. После обновления страницы авторизованный автор увидит поиск Deezer в редакторе. По умолчанию интеграция выключена. Сервер обращается к публичному каталогу без ключа. Браузер воспроизводит временную ссылку напрямую с CDN Deezer. В MinIO превью не записываются.
+
 ## Локальные демо-данные
 
 После запуска Docker Compose выполните команду при `APP_ENV=local`.

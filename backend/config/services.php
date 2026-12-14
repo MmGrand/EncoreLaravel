@@ -14,6 +14,8 @@ return [
     |
     */
 
+    'deezer' => ['enabled' => env('DEEZER_ENABLED', false)],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import { api } from '../lib/api'
 import AudioEditor from './AudioEditor.vue'
 import AudioPlayer from './AudioPlayer.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -12,6 +13,7 @@ const props = defineProps<{
   number: number
   audio: Blob | null
   sourceFile?: File
+  deezerPreview?: string
   sourceName?: string
   sourceTags?: AudioTags
   answerMode: QuizAnswerMode
@@ -20,6 +22,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   prepared: [audio: Blob, sourceName?: string, sourceTags?: AudioTags]
   cancelReplacement: []
+  useDeezerPreview: []
   processing: [active: boolean]
   dirty: [active: boolean]
 }>()
@@ -75,6 +78,16 @@ function prepared(audio: Blob): void {
   replacing.value = false
 }
 
+async function loadDeezerPreview(): Promise<string> {
+  const track = props.question.deezer_track
+  if (!track) throw new Error('Вопрос недоступен.')
+  if (props.deezerPreview) {
+    emit('useDeezerPreview')
+    return props.deezerPreview
+  }
+  return (await api.get<{ playback_url: string }>(`/deezer/tracks/${track.id}/preview`)).data.playback_url
+}
+
 function applyTags(): void {
   const answer = props.question.text_answer
   if (!answer) return
@@ -105,7 +118,13 @@ function moveOption(index: number, direction: -1 | 1): void {
     </label>
     <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
       <div class="min-w-0">
-        <div v-if="replacing" class="space-y-3">
+        <section v-if="question.deezer_track" class="panel space-y-3">
+          <h2 class="section-title">Превью Deezer</h2>
+          <p>{{ question.deezer_track.artist }} — {{ question.deezer_track.title }}</p>
+          <AudioPlayer :saved-path="String(question.deezer_track.id)" :audio="null"
+            :load-playback-url="loadDeezerPreview" />
+        </section>
+        <div v-else-if="replacing" class="space-y-3">
           <p v-if="sourceName && !sourceFile && !audio && !editingSourceName" class="notice">Выберите файл повторно.</p>
           <AudioEditor :initial-file="sourceFile" @prepared="prepared" @file-selected="selectFile"
             @tags-read="editingTags = $event" @processing="emit('processing', $event)" @dirty="setDirty" />

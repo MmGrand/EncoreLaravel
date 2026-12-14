@@ -376,8 +376,8 @@ paths:
       summary: Создать квиз
       description: |
         Ключи аудио в `audio_path` должны принадлежать текущему пользователю,
-        быть загруженными и еще не использованными. В каждом вопросе должно
-        быть от 2 до 6 вариантов и ровно один правильный.
+        быть загруженными и еще не использованными. Для превью Deezer передайте deezer_track.
+        В формате choice вопрос содержит от 2 до 6 вариантов и ровно один правильный.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -788,7 +788,7 @@ paths:
       tags: [Quizzes]
       operationId: getRankedQuizPlay
       summary: Восстановить состояние рейтингового прохождения
-      description: В состоянии `ready` возвращается первый вопрос до запуска таймера. После ответа возвращается следующий вопрос в `next_question`. Просроченный вопрос автоматически записывается как пропуск с временем 20000 мс.
+      description: В состоянии `ready` возвращается первый вопрос до запуска таймера. После ответа возвращается следующий вопрос в `next_question`. Просроченный вопрос автоматически записывается как пропуск с длительностью вопроса.
       security:
         - sessionCookie: []
       responses:
@@ -812,8 +812,9 @@ paths:
       summary: Начать или восстановить текущий рейтинговый вопрос
       description: |
         Первая команда создаёт попытку и блокирует изменение формата и вопросов квиза.
-        Клиент отправляет команду при нажатии Play. Сервер запускает 20-секундный
-        таймер до загрузки аудио; задержка сети и загрузки входит во время.
+        Сервер запускает таймер на 20 секунд для WAV или на 30 секунд для Deezer.
+        Перед первым запуском вопроса Deezer сервер проверяет доступность ссылки на CDN.
+        При успешном старте возвращается playback_url. Загрузка в браузере входит во время.
         Повторный запрос возвращает тот же вопрос.
         Автор участвует только в тренировочном режиме. Если результат уже сохранён,
         в том числе без времени, начать новую рейтинговую попытку нельзя.
@@ -837,7 +838,11 @@ paths:
         '409':
           description: Результат уже сохранён
         '422':
-          description: В квизе нет вопросов
+          description: В квизе нет вопросов или превью недоступно
+        '429':
+          description: Превышен лимит Deezer
+        '503':
+          description: Не удалось проверить доступность превью до старта таймера
 
   /api/quizzes/{id}/ranked-play/questions/{questionId}/answer:
     parameters:
@@ -914,6 +919,76 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
+  /api/deezer/search:
+    get:
+      tags: [Audio]
+      operationId: searchDeezer
+      summary: Найти записи для вопроса
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 150 }
+      responses:
+        '200':
+          description: До 15 результатов с обложками и длительностью полных записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/DeezerTrack'
+                        - type: object
+                          required: [cover, duration]
+                          properties:
+                            cover: { type: string, format: uri, nullable: true }
+                            duration: { type: integer, nullable: true, description: Длительность записи в секундах. }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Превышен лимит запросов
+        '503':
+          description: Deezer отключён или временно недоступен
+
+  /api/deezer/tracks/{track}/preview:
+    get:
+      tags: [Audio]
+      operationId: previewDeezerTrack
+      summary: Получить данные выбранной записи и ссылку на превью
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: track
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Название, исполнитель и временный адрес превью
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DeezerTrack'
+                  - $ref: '#/components/schemas/AudioPlaybackUrl'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          description: Превью недоступно
+        '429':
+          description: Превышен лимит запросов
+        '503':
+          description: Deezer отключён или временно недоступен
+
   /api/audio/upload-url:
     post:
       tags: [Audio]
@@ -956,7 +1031,7 @@ paths:
       description: |
         Владелец и игрок с сохранённым результатом могут получить ссылку
         для доступного им квиза. Во время рейтинговой попытки доступно только аудио
-        текущего начатого вопроса до истечения таймера. Ссылка действует 5 минут.
+        текущего начатого вопроса до истечения таймера. Для WAV ссылка действует 5 минут. Для превью адрес и срок действия определяет Deezer.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -1056,6 +1131,9 @@ components:
           type: string
           format: email
           example: maker@example.com
+        deezer_enabled:
+          type: boolean
+          description: Отображать поиск Deezer в редакторе.
     UserEnvelope:
       type: object
       required: [data]
@@ -1219,6 +1297,13 @@ components:
             type: string
             minLength: 1
             maxLength: 255
+    DeezerTrack:
+      type: object
+      required: [id, title, artist]
+      properties:
+        id: { type: integer, minimum: 1 }
+        title: { type: string, maxLength: 255 }
+        artist: { type: string, maxLength: 255 }
     Question:
       type: object
       required: [id, text, audio_path, audio_duration_ms, position, options]
@@ -1227,8 +1312,11 @@ components:
           type: integer
         text:
           type: string
+        deezer_track:
+          $ref: '#/components/schemas/DeezerTrack'
         audio_path:
           type: string
+          description: Ключ воспроизведения Encore для WAV или превью.
         audio_duration_ms:
           type: integer
           nullable: true
@@ -1244,6 +1332,10 @@ components:
       type: object
       required: [id, text, audio_duration_ms, position, options]
       properties:
+        audio_source:
+          type: string
+          enum: [deezer]
+          description: Для загруженного WAV поле отсутствует.
         id:
           type: integer
         text:
@@ -1341,6 +1433,10 @@ components:
         index:
           type: integer
           description: Индекс текущего или последнего отвеченного вопроса, начиная с нуля.
+        playback_url:
+          type: string
+          format: uri
+          description: Временная ссылка при запуске вопроса Deezer.
         remaining_ms:
           type: integer
           description: Оставшееся время на сервере в момент формирования ответа.
@@ -1367,7 +1463,7 @@ components:
             duration_ms:
               type: integer
               minimum: 0
-              maximum: 20000
+              maximum: 30000
     RankedResult:
       type: object
       required: [score, total, duration_ms, details, questions, is_saved]
@@ -1528,7 +1624,10 @@ components:
     QuestionInput:
       type: object
       description: В формате `choice` требуется от 2 до 6 вариантов, среди которых один правильный. В формате `text` требуется `text_answer` и допустим пустой список вариантов.
-      required: [text, audio_path]
+      required: [text]
+      anyOf:
+        - required: [audio_path]
+        - required: [deezer_track]
       oneOf:
         - required: [options]
           not:
@@ -1543,8 +1642,12 @@ components:
       properties:
         text:
           type: string
+        deezer_track:
+          $ref: '#/components/schemas/DeezerTrack'
         audio_path:
           type: string
+          nullable: true
+          description: Требуется для WAV. Для новой записи Deezer можно опустить.
           maxLength: 255
         audio_duration_ms:
           type: integer
@@ -1766,6 +1869,8 @@ components:
           nullable: true
         correct_artist:
           type: string
+        deezer_track:
+          $ref: '#/components/schemas/DeezerTrack'
         song_title:
           type: string
           description: Присутствует в текстовом формате только в итогах прохождения.

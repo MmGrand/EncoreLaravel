@@ -8,6 +8,7 @@ use App\Http\Requests\QuizQuestionAnswerRequest;
 use App\Http\Resources\QuizPlayResource;
 use App\Models\Question;
 use App\Models\Quiz;
+use App\Services\Deezer;
 use App\Services\QuizAttemptEvaluator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
@@ -29,10 +30,12 @@ class GuestQuizPlayController extends Controller
         ]])->header('Cache-Control', 'no-store');
     }
 
-    public function audio(Quiz $guestQuiz, Question $question): JsonResponse
+    public function audio(Quiz $guestQuiz, Question $question, Deezer $deezer): JsonResponse
     {
         return response()->json([
-            'playback_url' => Storage::disk('s3_upload')->temporaryUrl($question->audio_path, now()->addMinute()),
+            'playback_url' => $question->deezer_track
+                ? $deezer->playback($question->deezer_track['id'])
+                : Storage::disk('s3_upload')->temporaryUrl($question->audio_path, now()->addMinute()),
         ])->header('Cache-Control', 'no-store');
     }
 

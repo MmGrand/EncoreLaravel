@@ -16,6 +16,7 @@ class UserResource extends JsonResource
             'id' => $this->id,
             'name' => $this->name,
             'email' => $this->email,
+            ...(config('services.deezer.enabled') ? ['deezer_enabled' => true] : []),
         ];
     }
 }

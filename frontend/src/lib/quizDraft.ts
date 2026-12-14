@@ -151,6 +151,10 @@ export async function readDraft(key: string): Promise<QuizDraft | undefined> {
             !('question' in item) || !item.question || typeof item.question !== 'object') return false
         const question = item.question
         return 'text' in question && typeof question.text === 'string' &&
+          (!('deezer_track' in question) || (!!question.deezer_track && typeof question.deezer_track === 'object' &&
+            'id' in question.deezer_track && Number.isSafeInteger(question.deezer_track.id) &&
+            'title' in question.deezer_track && typeof question.deezer_track.title === 'string' &&
+            'artist' in question.deezer_track && typeof question.deezer_track.artist === 'string')) &&
           'audio_path' in question && typeof question.audio_path === 'string' &&
           ('text_answer' in question ? isTextAnswer(question.text_answer) :
             !('answerMode' in draft) || draft.answerMode !== 'text') &&

@@ -4,7 +4,7 @@ import VolumeControl from './VolumeControl.vue'
 import { api } from '../lib/api'
 import { useSoundStore } from '../stores/sound'
 
-const props = defineProps<{ savedPath: string; audio: Blob | null; beforePlay?: () => Promise<void>; loadPlaybackUrl?: () => Promise<string> }>()
+const props = defineProps<{ savedPath: string; audio: Blob | null; beforePlay?: () => Promise<void | string>; loadPlaybackUrl?: () => Promise<string> }>()
 const emit = defineEmits<{
   started: []
 }>()
@@ -52,16 +52,16 @@ async function toggle(): Promise<void> {
   error.value = ''
   loading.value = true
   try {
-    if (props.beforePlay) await props.beforePlay()
+    const preparedUrl = props.beforePlay ? await props.beforePlay() : undefined
     if (request !== generation) return
     if (!player.getAttribute('src')) {
       if (props.audio) {
         objectUrl = URL.createObjectURL(props.audio)
         player.src = objectUrl
       } else {
-        const url = props.loadPlaybackUrl
+        const url = preparedUrl || (props.loadPlaybackUrl
           ? await props.loadPlaybackUrl()
-          : (await api.post<{ playback_url: string }>('/audio/playback-url', { object_key: props.savedPath })).data.playback_url
+          : (await api.post<{ playback_url: string }>('/audio/playback-url', { object_key: props.savedPath })).data.playback_url)
         if (request !== generation) return
         player.src = url
       }
@@ -69,6 +69,7 @@ async function toggle(): Promise<void> {
     await player.play()
   } catch {
     if (request === generation) {
+      player.pause()
       player.removeAttribute('src')
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       objectUrl = ''

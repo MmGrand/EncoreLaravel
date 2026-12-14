@@ -13,9 +13,7 @@ use stdClass;
 
 class RankedQuizPlay
 {
-    private const QUESTION_TIME_MS = 20000;
-
-    public function __construct(private QuizAttemptEvaluator $evaluator) {}
+    public function __construct(private QuizAttemptEvaluator $evaluator, private Deezer $deezer) {}
 
     public function canListen(User $user, Question $question): bool
     {
@@ -27,7 +25,7 @@ class RankedQuizPlay
             return true;
         }
         $session = DB::table('quiz_play_sessions')->where('quiz_id', $quiz->id)->where('user_id', $user->id)->first();
-        if ($session === null || $session->question_started_at === null || $this->elapsed($session) >= self::QUESTION_TIME_MS) {
+        if ($session === null || $session->question_started_at === null || $this->elapsed($session) >= $question->timeLimitMs()) {
             return false;
         }
         $answers = json_decode($session->answers, true, flags: JSON_THROW_ON_ERROR);
@@ -57,7 +55,19 @@ class RankedQuizPlay
 
     public function startQuestion(User $user, int $quizId): array
     {
-        return DB::transaction(function () use ($user, $quizId): array {
+        $quiz = Quiz::findOrFail($quizId);
+        abort_unless($quiz->publication_mode !== Quiz::PUBLICATION_GUEST && Gate::forUser($user)->allows('play', $quiz), 404);
+        abort_if($quiz->user_id === $user->id, 403, 'Автор может пройти квиз только в тренировочном режиме.');
+        $session = DB::table('quiz_play_sessions')->where('quiz_id', $quizId)->where('user_id', $user->id)->first();
+        $track = null;
+        $url = null;
+        if ($session?->question_started_at === null && $session?->finished_at === null) {
+            $answers = $session ? json_decode($session->answers, true, flags: JSON_THROW_ON_ERROR) : [];
+            $track = $quiz->questions()->skip(count($answers))->first()?->deezer_track;
+            $url = $track ? $this->deezer->readyPreview($track['id']) : null;
+        }
+
+        return DB::transaction(function () use ($user, $quizId, $track, $url): array {
             $quiz = $this->quiz($user, $quizId);
             abort_if($quiz->user_id === $user->id, 403, 'Автор может пройти квиз только в тренировочном режиме.');
             $session = $this->session($quiz, $user);
@@ -80,12 +90,14 @@ class RankedQuizPlay
                 return $state;
             }
 
+            $current = $state['next_question'] ?? $state['question'];
+            abort_if($quiz->questions->firstWhere('id', $current['id'])->deezer_track != $track, 409, 'Вопрос изменился. Обновите прохождение.');
             DB::table('quiz_play_sessions')->where('id', $session->id)->update([
                 'question_started_at' => now()->format('Y-m-d H:i:s.u'),
             ]);
             $session = $this->session($quiz, $user);
 
-            return $this->stateFor($quiz, $session);
+            return [...$this->stateFor($quiz, $session), ...($url ? ['playback_url' => $url] : [])];
         });
     }
 
@@ -107,7 +119,7 @@ class RankedQuizPlay
 
             $question = $quiz->questions->get(count($answers));
             abort_if($session->finished_at !== null || $session->question_started_at === null || $question?->id !== $questionId, 409, 'Вопрос недоступен для ответа.');
-            abort_if($value === null && $this->elapsed($session) < self::QUESTION_TIME_MS, 409, 'Время на ответ ещё не истекло.');
+            abort_if($value === null && $this->elapsed($session) < $question->timeLimitMs(), 409, 'Время на ответ ещё не истекло.');
 
             $this->recordAnswer($quiz, $session, $value);
 
@@ -139,20 +151,19 @@ class RankedQuizPlay
 
         if ($session->question_started_at !== null) {
             $elapsed = $this->elapsed($session);
-            if ($elapsed >= self::QUESTION_TIME_MS) {
+            $question = $quiz->questions->get(count($answers));
+            if ($elapsed >= $question->timeLimitMs()) {
                 $this->recordAnswer($quiz, $session, null);
                 $updated = DB::table('quiz_play_sessions')->where('id', $session->id)->first();
 
                 return $this->stateFor($quiz, $updated);
             }
 
-            $question = $quiz->questions->get(count($answers));
-
             return [
                 'status' => 'question',
                 'total' => $quiz->questions->count(),
                 'index' => count($answers),
-                'remaining_ms' => self::QUESTION_TIME_MS - $elapsed,
+                'remaining_ms' => $question->timeLimitMs() - $elapsed,
                 'question' => QuizPlayResource::question($question),
             ];
         }
@@ -192,12 +203,12 @@ class RankedQuizPlay
         $question = $quiz->questions->get(count($answers));
         $elapsed = $this->elapsed($session);
         $detail = $this->evaluator->evaluateQuestion($question, $value);
-        if ($elapsed >= self::QUESTION_TIME_MS && $value !== null) {
+        if ($elapsed >= $question->timeLimitMs() && $value !== null) {
             $detail = $this->evaluator->evaluateQuestion($question, null);
         }
         $answers[] = [
             ...$detail,
-            'duration_ms' => min($elapsed, self::QUESTION_TIME_MS),
+            'duration_ms' => min($elapsed, $question->timeLimitMs()),
         ];
         $finished = count($answers) === $quiz->questions->count();
         DB::table('quiz_play_sessions')->where('id', $session->id)->update([

@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AudioController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DeezerController;
 use App\Http\Controllers\Api\GuestQuizPlayController;
 use App\Http\Controllers\Api\MyQuizAttemptController;
 use App\Http\Controllers\Api\ProfileController;
@@ -52,6 +53,8 @@ Route::middleware('auth:sanctum')->group(function () {
         ->setStatusCode(200));
 
     Route::middleware('throttle:audio-url')->group(function () {
+        Route::get('/deezer/search', [DeezerController::class, 'search']);
+        Route::get('/deezer/tracks/{track}/preview', [DeezerController::class, 'preview'])->whereNumber('track');
         Route::post('/audio/upload-url', [AudioController::class, 'uploadUrl']);
         Route::post('/audio/playback-url', [AudioController::class, 'playbackUrl']);
     });
