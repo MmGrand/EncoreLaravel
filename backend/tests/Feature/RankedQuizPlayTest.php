@@ -146,6 +146,21 @@ class RankedQuizPlayTest extends TestCase
         $this->postJson($answerUrl, [$field => $mode === 'text' ? 'Eurythmics' : $first->options[0]->id])->assertConflict();
     }
 
+    public function test_ranked_result_counts_a_short_artist_name_entered_without_a_hyphen(): void
+    {
+        $quiz = $this->quiz(User::factory()->create(), 1);
+        $question = $quiz->questions->sole();
+        $quiz->update(['answer_mode' => 'text']);
+        $question->update(['text_answer' => ['artist' => 'a-ha', 'song_title' => 'Take On Me']]);
+        $url = "/api/quizzes/$quiz->id/ranked-play/questions";
+
+        $this->actingAs(User::factory()->create())->postJson($url)->assertOk();
+        $this->postJson("$url/$question->id/answer", ['answer_text' => 'aha'])->assertOk()
+            ->assertJsonPath('result.score', 1)
+            ->assertJsonPath('result.details.0.answer_text', 'aha')
+            ->assertJsonPath('result.details.0.correct_artist', 'a-ha');
+    }
+
     public function test_questions_are_visible_before_their_server_timer_starts(): void
     {
         $owner = User::factory()->create();

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Question;
 use App\Models\Quiz;
 use Illuminate\Validation\ValidationException;
+use Normalizer;
 
 class QuizAttemptEvaluator
 {
@@ -74,7 +75,7 @@ class QuizAttemptEvaluator
                 'question_id' => $question->id,
                 'answer_text' => $value,
                 'correct_artist' => $answer['artist'],
-                'is_correct' => $value !== null && $this->matchesArtist((string) $value, $answer),
+                'is_correct' => $value !== null && $this->matchesArtist((string) $value, $answer, $question->deezer_track['artist'] ?? null),
             ];
         }
 
@@ -116,17 +117,21 @@ class QuizAttemptEvaluator
             : ['correct_option_id' => $detail['correct_option_id']];
     }
 
-    private function matchesArtist(string $input, array $answer): bool
+    private function matchesArtist(string $input, array $answer, ?string $providerArtist): bool
     {
         $input = $this->normalizeArtist($input);
-        if ($input === '' || in_array($input, array_map($this->normalizeArtist(...), $answer['excluded']), true)) {
+        if ($input === '' || in_array($input, array_map($this->normalizeArtist(...), $answer['excluded'] ?? []), true)) {
             return false;
         }
 
-        $names = array_unique([$answer['artist'], ...explode(',', $answer['artist']), ...$answer['alternatives']]);
+        $artist = $this->normalizeArtist($answer['artist']);
+        $alternatives = $answer['alternatives'] ?? [];
+        if ($providerArtist === null || $artist !== $this->normalizeArtist($providerArtist)) {
+            $alternatives = [...$alternatives, ...explode(',', $answer['artist'])];
+        }
+        $names = array_unique([$artist, ...array_map($this->normalizeArtist(...), $alternatives)]);
         foreach ($names as $name) {
-            $name = $this->normalizeArtist($name);
-            if ($input === $name || (preg_match_all('/[\p{L}\p{N}]/u', $name) >= 5 && $this->isOneEditAway($input, $name))) {
+            if ($input === $name || (preg_match_all('/[\p{L}\p{N}]/u', $name) >= 5 && $this->hasSingleLetterTypo($input, $name))) {
                 return true;
             }
         }
@@ -136,18 +141,18 @@ class QuizAttemptEvaluator
 
     private function normalizeArtist(string $value): string
     {
-        $value = strtr(mb_strtolower($value), [
-            'ё' => 'е',
-            '‐' => '-', '‑' => '-', '‒' => '-', '–' => '-', '—' => '-', '−' => '-',
-            '‘' => "'", '’' => "'", 'ʼ' => "'",
-            '“' => '"', '”' => '"', '„' => '"', '«' => '"', '»' => '"',
+        $value = mb_convert_case((string) Normalizer::normalize($value, Normalizer::FORM_KD), MB_CASE_FOLD, 'UTF-8');
+        $value = preg_replace('/(?<=\p{Latin})\p{M}+/u', '', $value);
+        $value = strtr((string) Normalizer::normalize($value, Normalizer::FORM_C), [
+            'ё' => 'е', 'ø' => 'o', 'ł' => 'l', 'æ' => 'ae', 'œ' => 'oe',
         ]);
-        $value = preg_replace('/\s+/u', ' ', $value);
 
-        return trim(preg_replace('/ *- */', '-', $value));
+        $value = preg_replace('~[\s\p{Z}\p{Pd}\p{Pi}\p{Pf}.,/\'"ʼ·・−\x{00AD}\x{200B}\x{FEFF}]+~u', '', $value);
+
+        return preg_match('/[\p{L}\p{N}]/u', $value) ? str_replace(['!', '?'], '', $value) : $value;
     }
 
-    private function isOneEditAway(string $input, string $name): bool
+    private function hasSingleLetterTypo(string $input, string $name): bool
     {
         $first = mb_str_split($input);
         $second = mb_str_split($name);
@@ -163,15 +168,15 @@ class QuizAttemptEvaluator
             $index++;
         }
         if (count($first) !== count($second)) {
-            array_splice($second, $index, 1);
+            [$extra] = array_splice($second, $index, 1);
 
-            return $first === $second;
+            return $first === $second && preg_match('/^\p{L}$/u', $extra) === 1;
         }
         if ($index === count($first)) {
             return false;
         }
         if (array_slice($first, $index + 1) === array_slice($second, $index + 1)) {
-            return true;
+            return preg_match('/^\p{L}{2}$/u', $first[$index].$second[$index]) === 1;
         }
 
         $last = count($first) - 1;
@@ -180,6 +185,7 @@ class QuizAttemptEvaluator
         }
 
         return $first[$index] === $second[$last] && $first[$last] === $second[$index]
+            && preg_match('/^\p{L}{2}$/u', $first[$index].$first[$last]) === 1
             && array_slice($first, $index + 1, $last - $index - 1) === array_slice($second, $index + 1, $last - $index - 1);
     }
 }
