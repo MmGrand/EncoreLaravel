@@ -542,8 +542,10 @@ onBeforeUnmount(() => {
             </draggable>
             <p class="sr-only" role="status">{{ questionListMessage }}</p>
           </div>
-          <button v-if="reservedDate" type="button" class="button button-primary" :disabled="questions.length !== 10 || scheduling" @click="schedule">Запланировать на {{ reservedDate }}</button>
-          <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
+          <div class="editor-actions">
+            <button v-if="reservedDate" type="button" class="button button-primary" :disabled="questions.length !== 10 || scheduling" @click="schedule">Запланировать на {{ reservedDate }}</button>
+            <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
+          </div>
         </template>
       </fieldset>
     </form>
