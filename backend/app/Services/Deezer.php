@@ -7,6 +7,24 @@ use Illuminate\Support\Facades\Http;
 
 class Deezer
 {
+    public function genres(): array
+    {
+        $genres = $this->request('genre')['data'] ?? null;
+        abort_unless(is_array($genres), 503, 'Некорректный список жанров Deezer.');
+
+        return collect($genres)->filter(fn ($genre) => is_numeric($genre['id'] ?? null)
+            && $genre['id'] > 0 && is_string($genre['name'] ?? null) && trim($genre['name']) !== '')
+            ->values()->all();
+    }
+
+    public function genreTracks(int $genre): array
+    {
+        $tracks = $this->request("chart/{$genre}/tracks", ['limit' => 80])['data'] ?? null;
+        abort_unless(is_array($tracks), 503, 'Некорректный ответ жанрового чарта Deezer.');
+
+        return collect($tracks)->pluck('id')->filter(fn ($id) => is_numeric($id) && $id > 0)->values()->all();
+    }
+
     public function search(string $query): array
     {
         $tracks = $this->request('search', ['q' => $query, 'limit' => 15])['data'] ?? null;

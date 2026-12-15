@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\AudioUploadIntent;
+use App\Models\Quiz;
 use App\Models\QuizAttempt;
 use App\Models\User;
 use Illuminate\Database\QueryException;
@@ -274,6 +275,7 @@ class QuizTest extends TestCase
         $this->postJson('/api/audio/playback-url', ['object_key' => $key])
             ->assertOk()->assertJsonPath('playback_url', 'https://storage.example/signed');
         $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])->assertNotFound();
+        Quiz::findOrFail($created['id'])->forceFill(['legacy_publication' => true, 'publication_mode' => 'ranked'])->save();
         $this->actingAs($owner)->putJson('/api/quizzes/'.$created['id'].'/publication', ['published' => true])->assertOk();
         $this->actingAs($other)->postJson('/api/audio/playback-url', ['object_key' => $key])->assertNotFound();
         $this->postJson('/api/quizzes/'.$created['id'].'/ranked-play/questions')->assertOk();
@@ -284,7 +286,7 @@ class QuizTest extends TestCase
 
     public function test_only_published_quizzes_are_listed_and_playable_by_other_users(): void
     {
-        $this->getJson('/api/catalog/quizzes')->assertUnauthorized();
+        $this->getJson('/api/catalog/quizzes')->assertOk();
         $owner = User::factory()->create();
         $player = User::factory()->create();
         $private = $owner->quizzes()->create(['title' => 'Черновик']);
@@ -300,6 +302,7 @@ class QuizTest extends TestCase
             ['text' => 'Неверно', 'is_correct' => false, 'position' => 1],
         ]);
 
+        $published->forceFill(['legacy_publication' => true, 'publication_mode' => 'ranked'])->save();
         $this->actingAs($owner)->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => 'yes'])
             ->assertUnprocessable()->assertJsonValidationErrors('published');
         $this->actingAs($owner)->putJson('/api/quizzes/'.$published->id.'/publication', ['published' => true])
@@ -598,6 +601,7 @@ class QuizTest extends TestCase
         $this->upload($owner, 'audio/history-failure.wav');
         $quiz = $this->actingAs($owner)->postJson('/api/quizzes', $this->payload('audio/history-failure.wav'))->assertCreated()->json('data');
         $question = $quiz['questions'][0];
+        Quiz::findOrFail($quiz['id'])->forceFill(['legacy_publication' => true, 'publication_mode' => 'ranked'])->save();
         $this->putJson('/api/quizzes/'.$quiz['id'].'/publication', ['published' => true])->assertOk();
         $rankedUrl = '/api/quizzes/'.$quiz['id'].'/ranked-play/questions';
         $this->actingAs(User::factory()->create())->postJson($rankedUrl)->assertOk();

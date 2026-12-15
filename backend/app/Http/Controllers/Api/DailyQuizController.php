@@ -4,11 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\DailyQuizRelease;
-use App\Models\Quiz;
 use Illuminate\Http\JsonResponse;
-use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Gate;
 
 class DailyQuizController extends Controller
 {
@@ -36,24 +32,5 @@ class DailyQuizController extends Controller
                 'title' => $automatic->title,
             ],
         ]])->header('Cache-Control', 'no-store');
-    }
-
-    public function submit(Request $request, int $id): JsonResponse
-    {
-        $submission = DB::transaction(function () use ($request, $id) {
-            /** @var Quiz $quiz */
-            $quiz = $request->user()->quizzes()->whereDoesntHave('dailyRelease')->lockForUpdate()->findOrFail($id);
-            Gate::authorize('update', $quiz);
-            $existing = $quiz->dailySubmission()->first();
-            if ($existing !== null) {
-                return $existing;
-            }
-            abort_unless($quiz->questions()->count() === DailyQuizRelease::QUESTION_COUNT, 422,
-                'Для квиза дня нужно ровно '.DailyQuizRelease::QUESTION_COUNT.' вопросов.');
-
-            return $quiz->dailySubmission()->create();
-        });
-
-        return response()->json(['data' => $submission->summary()], $submission->wasRecentlyCreated ? 201 : 200);
     }
 }

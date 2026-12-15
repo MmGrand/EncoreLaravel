@@ -23,13 +23,13 @@ class DailyQuizGenerator
             return;
         }
 
-        $themes = collect(config('daily-quizzes.themes'))->shuffle();
+        $themes = collect($this->deezer->genres())->shuffle();
         $previousTheme = DailyQuizRelease::query()->where('slot', DailyQuizRelease::AUTOMATIC)
             ->where('date', '<', $date)->orderByDesc('date')->first()?->quiz->title;
-        $themes = $themes->sortBy(fn (array $theme) => $theme['title'] === $previousTheme);
+        $themes = $themes->sortBy(fn (array $theme) => $theme['name'] === $previousTheme);
 
         foreach ($themes as $theme) {
-            $questions = $this->questions($theme['tracks']);
+            $questions = $this->questions($this->deezer->genreTracks($theme['id']));
             if (count($questions) < DailyQuizRelease::QUESTION_COUNT) {
                 continue;
             }
@@ -37,7 +37,7 @@ class DailyQuizGenerator
             try {
                 DB::transaction(function () use ($date, $owner, $theme, $questions): void {
                     $data = [
-                        'title' => $theme['title'],
+                        'title' => $theme['name'],
                         'answer_mode' => 'text',
                         'questions' => $questions,
                     ];

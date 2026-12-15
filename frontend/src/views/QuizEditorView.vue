@@ -28,6 +28,9 @@ const answerModes: { value: QuizAnswerMode; label: string }[] = [
 ]
 const loading = ref(false)
 const ready = ref(false)
+const reservedUntil = ref<string | null>()
+const reservedDate = ref<string | null>()
+const scheduling = ref(false)
 const questionsLocked = ref(false)
 const saving = ref(false)
 const processing = ref(false)
@@ -116,6 +119,8 @@ onMounted(async () => {
     try {
       const loaded = await store.load(id)
       questionsLocked.value = loaded.questions_locked === true
+      reservedUntil.value = loaded.reserved_until
+      reservedDate.value = loaded.reserved_date
       populate(loaded)
     } catch {
       error.value = 'Не удалось загрузить квиз.'
@@ -177,7 +182,7 @@ function isBlankStarter(item: EditorQuestion): boolean {
 }
 
 function addDeezerQuestion(track: DeezerTrack, preview: string): void {
-  if (activeKey.value || questionsLocked.value || saving.value || processing.value) return
+  if (questions.value.length >= 10 || activeKey.value || questionsLocked.value || saving.value || processing.value) return
   const item = newQuestion(answerMode.value)
   item.question.deezer_track = track
   deezerPreviews.set(item.key, preview)
@@ -195,7 +200,7 @@ function addDeezerQuestion(track: DeezerTrack, preview: string): void {
 }
 
 function importAudio(event: Event): void {
-  if (!(event.target instanceof HTMLInputElement) || questionsLocked.value || saving.value || processing.value) return
+  if (questions.value.length >= 10 || !(event.target instanceof HTMLInputElement) || questionsLocked.value || saving.value || processing.value) return
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file) return
@@ -279,6 +284,26 @@ async function uploadAudio(blob: Blob): Promise<string> {
   return upload.object_key
 }
 
+async function schedule() {
+  if (!quizId || scheduling.value) return
+  scheduling.value = true
+  try {
+    if (!saved.value) await save()
+    if (!saved.value) return
+    await api.put('/quizzes/' + quizId + '/schedule', { date: reservedDate.value })
+    await router.push({ name: 'quizzes' })
+  } catch (caught) {
+    error.value = axios.isAxiosError(caught) && caught.response?.data.message || 'Не удалось назначить выпуск.'
+  } finally { scheduling.value = false }
+}
+
+async function release() {
+  try {
+    await api.delete('/quizzes/' + quizId + '/reservation', { data: { date: reservedDate.value } })
+    reservedDate.value = null
+  } catch { error.value = 'Не удалось снять бронь.' }
+}
+
 async function save(): Promise<void> {
   error.value = ''
   saved.value = false
@@ -356,7 +381,7 @@ async function save(): Promise<void> {
     activeKey.value = null
     saved.value = true
     showSavedNotice.value = true
-    if (route.name === 'quiz-create') {
+    if (route.name === 'quiz-friends') {
       try {
         await router.replace({ name: 'quiz-edit', params: { id: quiz.id }, query: route.query })
       } catch {
@@ -444,6 +469,11 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="questionsLocked" class="notice">Рейтинговое прохождение уже началось. Можно изменить название и описание квиза.</p>
     <p v-else-if="quizId && !activeQuestion" class="muted">После начала первого рейтингового прохождения формат ответа, вопросы и аудио будут заблокированы.</p>
+    <div v-if="ready && reservedUntil" class="panel space-y-3">
+      <p v-if="reservedDate">Дата выпуска · {{ reservedDate }}. Бронь до {{ new Date(reservedUntil).toLocaleString('ru', { timeZone: 'Europe/Moscow' }) }} МСК.</p>
+      <RouterLink class="text-link" :to="{ name: 'quiz-create', query: { draft: quizId } }">Выбрать другую дату</RouterLink>
+      <button v-if="reservedDate" class="text-link ml-4" @click="release">Освободить дату</button>
+    </div>
     <form v-if="ready" class="space-y-6" novalidate @submit.prevent="!activeQuestion && save()">
       <fieldset :disabled="saving || processing" class="space-y-6">
         <template v-if="activeQuestion">
@@ -474,16 +504,17 @@ onBeforeUnmount(() => {
             <div class="space-y-3">
               <h2 class="section-title">Вопросы</h2>
               <div class="editor-actions">
-                <label v-if="!questionsLocked" class="button button-secondary w-full cursor-pointer sm:w-auto">
+                <label v-if="!questionsLocked && questions.length < 10" class="button button-secondary w-full cursor-pointer sm:w-auto">
                   Аудиофайл с компьютера
                   <input class="sr-only" type="file"
                     :accept="SOURCE_AUDIO_ACCEPT" @change="importAudio" />
                 </label>
-                <button v-if="auth.user?.deezer_enabled && !questionsLocked" type="button" class="button button-secondary" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen">Найти в Deezer</button>
+                <button v-if="auth.user?.deezer_enabled && questions.length < 10 && !questionsLocked" type="button" class="button button-secondary" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen">Найти в Deezer</button>
               </div>
             </div>
-            <DeezerSearch v-if="auth.user?.deezer_enabled && searchOpen && !questionsLocked" @select="addDeezerQuestion" />
-            <p v-if="!questions.length" class="muted">Вопросов пока нет.</p>
+            <DeezerSearch v-if="auth.user?.deezer_enabled && questions.length < 10 && searchOpen && !questionsLocked" @select="addDeezerQuestion" />
+            <p class="muted text-sm">Вопросы: {{ questions.length }} / 10</p>
+            <p v-if="!questions.length" class="muted">Вопросов пока нет. Для публикации нужно 10.</p>
             <p v-else-if="!questionsLocked && questions.length > 1" class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
             <draggable v-model="questions" item-key="key" handle=".question-drag-handle" :animation="150"
               :disabled="saving || processing || questionsLocked" class="space-y-3" @end="questionListMessage = 'Порядок вопросов изменён.'">
@@ -511,6 +542,7 @@ onBeforeUnmount(() => {
             </draggable>
             <p class="sr-only" role="status">{{ questionListMessage }}</p>
           </div>
+          <button v-if="reservedDate" type="button" class="button button-primary" :disabled="questions.length !== 10 || scheduling" @click="schedule">Запланировать на {{ reservedDate }}</button>
           <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
         </template>
       </fieldset>

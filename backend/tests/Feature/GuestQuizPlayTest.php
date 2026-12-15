@@ -23,6 +23,16 @@ class GuestQuizPlayTest extends TestCase
             ->assertNotFound();
         $this->actingAs($quiz->user)->putJson($url, ['published' => true, 'publication_mode' => 'other'])
             ->assertUnprocessable()->assertJsonValidationErrors('publication_mode');
+        $this->putJson($url, ['published' => true])->assertUnprocessable();
+        for ($i = 0; $i < 9; $i++) {
+            $this->question($quiz);
+        }
+        $this->putJson($url, ['published' => true])->assertUnprocessable();
+        $this->question($quiz);
+        $extra = $this->question($quiz);
+        $this->putJson($url, ['published' => true])->assertUnprocessable();
+        $extra->delete();
+        $this->putJson($url, ['published' => true, 'publication_mode' => 'ranked'])->assertUnprocessable();
         $this->putJson($url, ['published' => true, 'publication_mode' => 'guest'])
             ->assertOk()->assertJsonPath('data.publication_mode', 'guest');
         $this->putJson($url, ['published' => false])->assertOk()->assertJsonPath('data.is_published', false);
@@ -30,7 +40,8 @@ class GuestQuizPlayTest extends TestCase
         $this->assertDatabaseHas('quizzes', ['id' => $quiz->id, 'is_published' => false, 'publication_mode' => 'guest']);
         $this->putJson($url, ['published' => true])->assertOk()->assertJsonPath('data.publication_mode', 'guest');
 
-        $ranked = $this->quiz();
+        $ranked = $this->quiz('ranked');
+        $ranked->forceFill(['legacy_publication' => true])->save();
         $this->actingAs($ranked->user)->putJson("/api/quizzes/{$ranked->id}/publication", ['published' => true])
             ->assertOk()->assertJsonPath('data.publication_mode', 'ranked');
         $this->putJson("/api/quizzes/{$ranked->id}/publication", ['published' => true, 'publication_mode' => 'guest'])
@@ -150,9 +161,9 @@ class GuestQuizPlayTest extends TestCase
     {
         return $quiz->questions()->create([
             'text' => 'Name the artist',
-            'audio_path' => "quiz-audio/{$quiz->id}.wav",
+            'audio_path' => "quiz-audio/{$quiz->id}-".$quiz->questions()->count().'.wav',
             'audio_duration_ms' => 30000,
-            'position' => 0,
+            'position' => $quiz->questions()->count(),
             'text_answer' => $quiz->answer_mode === 'text' ? [
                 'artist' => 'Katy Perry, Juice J',
                 'song_title' => 'Dark Horse',

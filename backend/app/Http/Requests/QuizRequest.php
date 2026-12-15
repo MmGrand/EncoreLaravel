@@ -17,11 +17,14 @@ class QuizRequest extends FormRequest
     {
         $textMode = $this->input('answer_mode') === 'text';
 
+        $existing = $this->route('id') ? $this->user()->quizzes()->find($this->route('id')) : null;
+        $limit = max(10, $existing?->questions()->count() ?? 0);
+
         return [
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'answer_mode' => ['sometimes', 'required', Rule::in(['choice', 'text'])],
-            'questions' => ['required', 'array', 'min:1', 'list'],
+            'questions' => ['required', 'array', 'min:1', 'max:'.$limit, 'list'],
             'questions.*.id' => ['sometimes', 'integer', 'min:1', 'distinct'],
             'questions.*.text' => ['required', 'string'],
             'questions.*.audio_path' => ['required_without:questions.*.deezer_track', 'nullable', 'string', 'max:255', 'distinct'],

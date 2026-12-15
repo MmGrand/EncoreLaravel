@@ -40,6 +40,8 @@ class QuizWriter
 
         return DB::transaction(function () use ($user, $quiz, $data, $reservations) {
             $quiz = $user->quizzes()->lockForUpdate()->findOrFail($quiz->getKey());
+            abort_if($quiz->dailyRelease()->exists() && $quiz->reserved_until !== null, 409, 'Выпуск уже запланирован.');
+            abort_if($quiz->is_published && count($data['questions']) !== 10 && count($data['questions']) !== $quiz->questions()->count(), 422, 'Для публикации нужно ровно 10 вопросов.');
             $answerMode = $data['answer_mode'] ?? 'choice';
             if ($quiz->questions_locked_at !== null) {
                 if ($answerMode !== $quiz->answer_mode) {
@@ -93,6 +95,7 @@ class QuizWriter
     {
         DB::transaction(function () use ($user, $quiz): void {
             $quiz = $user->quizzes()->lockForUpdate()->findOrFail($quiz->getKey());
+            abort_if($quiz->dailyRelease()->exists(), 409, 'Выпуск уже запланирован.');
             foreach ($quiz->questions->whereNull('deezer_track') as $question) {
                 $this->audio->scheduleDeletion($question->audio_path);
             }

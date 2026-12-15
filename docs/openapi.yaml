@@ -260,9 +260,8 @@ paths:
       tags: [Quizzes]
       operationId: listPublishedQuizzes
       summary: Получить каталог опубликованных квизов
-      description: Страница содержит не более 10 опубликованных квизов. Ежедневные выпуски доступны отдельно. Каталог требует входа.
-      security:
-        - sessionCookie: []
+      description: Страница содержит не более 10 опубликованных квизов. Ежедневные выпуски доступны отдельно. Каталог доступен гостям.
+      security: []
       parameters:
         - name: search
           in: query
@@ -288,8 +287,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QuizCollectionEnvelope'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -347,7 +344,7 @@ paths:
       description: |
         Страница содержит не более 10 квизов. Название ищется как буквальная
         подстрока без учёта регистра. Порядок названий зависит от collation базы.
-        Список включает статус заявки на ежедневный выпуск и содержит только исходные квизы.
+        Список включает собственные черновики, даты брони и выпуски, назначенные через календарь.
       security:
         - sessionCookie: []
       parameters:
@@ -420,37 +417,97 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
-  /api/quizzes/{id}/daily-submission:
-    parameters:
-      - $ref: '#/components/parameters/QuizId'
-    post:
-      tags: [Quizzes]
-      operationId: submitQuizForDailyRelease
-      summary: Предложить свой квиз для выпуска сообщества
-      description: Принимаются квизы из 10 вопросов. Публикация в каталоге не требуется. Повторный запрос возвращает текущее состояние заявки.
-      security:
-        - sessionCookie: []
-          csrfCookie: []
-          csrfHeader: []
+  /api/daily-quizzes/calendar:
+    get:
+      operationId: dailyCalendar
+      summary: Календарь на 30 дней и допуск текущего автора
+      security: [{ sessionCookie: [] }]
       responses:
         '200':
-          description: Текущее состояние заявки
+          description: Свободные, занятые и свои даты по московскому времени
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DailyQuizSubmissionEnvelope'
-        '201':
-          description: Заявка принята на рассмотрение
+                type: object
+                required: [completed, eligible, days]
+                properties:
+                  completed: { type: integer }
+                  eligible: { type: boolean }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        status: { type: string, enum: [free, taken, scheduled, mine] }
+                        quiz_id: { type: integer, nullable: true }
+  /api/daily-quizzes/reservations:
+    post:
+      operationId: reserveDailyDate
+      summary: Создать бронь или перенести собственный черновик
+      security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date }
+                quiz_id: { type: integer, nullable: true }
+      responses:
+        '200':
+          description: Черновик и срок брони
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/DailyQuizSubmissionEnvelope'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '422':
-          description: В исходном квизе должно быть ровно 10 вопросов
+                type: object
+                properties:
+                  quiz_id: { type: integer }
+                  expires_at: { type: string, format: date-time }
+        '403': { description: Требуется семь авторских прохождений }
+        '409': { description: Дата занята }
+        '422': { description: Дата вне календаря }
+  /api/quizzes/{id}/reservation:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    delete:
+      operationId: releaseDailyReservation
+      summary: Освободить дату с сохранением черновика
+      security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date }
+      responses:
+        '204': { description: Дата освобождена }
+        '409': { description: Выпуск уже назначен }
+  /api/quizzes/{id}/schedule:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    put:
+      operationId: scheduleDailyQuiz
+      summary: Назначить свой выпуск на забронированный день
+      security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date }
+      responses:
+        '204': { description: Выпуск назначен }
+        '409': { description: Требуется новая бронь }
+        '422': { description: Требуется ровно десять вопросов }
 
   /api/quizzes/{id}/publication:
     parameters:
@@ -459,7 +516,7 @@ paths:
       tags: [Quizzes]
       operationId: updateQuizPublication
       summary: Опубликовать квиз или снять его с публикации
-      description: При первой публикации владелец выбирает режим. По умолчанию используется рейтинговый режим. Смена выбранного режима запрещена, в том числе после снятия квиза с публикации.
+      description: Новый квиз из десяти вопросов публикуется для друзей. Для рейтингового выпуска используйте календарь. Смена выбранного режима запрещена, в том числе после снятия квиза с публикации.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -1440,24 +1497,6 @@ components:
             title:
               type: string
               description: Название темы выпуска.
-    DailyQuizSubmission:
-      type: object
-      nullable: true
-      required: [status, date]
-      properties:
-        status:
-          type: string
-          enum: [pending, scheduled, rejected]
-        date:
-          type: string
-          format: date
-          nullable: true
-    DailyQuizSubmissionEnvelope:
-      type: object
-      required: [data]
-      properties:
-        data:
-          $ref: '#/components/schemas/DailyQuizSubmission'
     Quiz:
       type: object
       required: [id, title, description, answer_mode, is_published, publication_mode, created_at, updated_at]
@@ -1478,8 +1517,8 @@ components:
         questions_locked:
           type: boolean
           description: Вопросы заблокированы после начала рейтингового прохождения.
-        daily_submission:
-          $ref: '#/components/schemas/DailyQuizSubmission'
+        reserved_date: { type: string, format: date, nullable: true }
+        reserved_until: { type: string, format: date-time, nullable: true }
         creator_name:
           type: string
           description: Имя автора присутствует в каталоге опубликованных квизов.
@@ -1798,6 +1837,7 @@ components:
         questions:
           type: array
           minItems: 1
+          maxItems: 10
           items:
             $ref: '#/components/schemas/QuestionInput'
     UpdateQuizRequest:
@@ -1817,6 +1857,7 @@ components:
         questions:
           type: array
           minItems: 1
+          description: До 10 вопросов. Для старого квиза с большим числом вопросов можно сохранить прежнее количество.
           items:
             $ref: '#/components/schemas/QuestionUpdateInput'
 
@@ -1944,7 +1985,7 @@ components:
         publication_mode:
           type: string
           enum: [ranked, guest]
-          description: Режим первой публикации. Если поле пропущено, сохраняется выбранный ранее режим или применяется ranked.
+          description: При первой публикации через этот маршрут применяется guest. Ранее опубликованные квизы сохраняют режим.
     CorrectAnswer:
       type: object
       oneOf:

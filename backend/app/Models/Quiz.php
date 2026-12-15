@@ -56,14 +56,10 @@ class Quiz extends Model
         return $this->hasOne(DailyQuizRelease::class);
     }
 
-    public function dailySubmission(): HasOne
-    {
-        return $this->hasOne(DailyQuizSubmission::class);
-    }
-
     protected function casts(): array
     {
         return [
+            'reserved_until' => 'datetime',
             'is_published' => 'boolean',
             'questions_locked_at' => 'datetime',
         ];

@@ -12,11 +12,6 @@ export interface QuizOption {
 export type QuizAnswerMode = 'choice' | 'text'
 export type QuizPublicationMode = 'ranked' | 'guest'
 
-export interface DailyQuizSubmission {
-  status: 'pending' | 'scheduled' | 'rejected'
-  date: string | null
-}
-
 interface DailyQuizCard {
   quiz_id: number
   title: string
@@ -58,7 +53,8 @@ export interface QuizSummary {
   description: string | null
   is_published: boolean
   publication_mode?: QuizPublicationMode | null
-  daily_submission?: DailyQuizSubmission | null
+  reserved_date?: string | null
+  reserved_until?: string | null
   creator_name?: string
   creator_profile_id?: number | null
 }
@@ -240,11 +236,6 @@ export const useQuizStore = defineStore('quiz', () => {
     return response.data.data
   }
 
-  async function submitForDaily(id: number): Promise<DailyQuizSubmission> {
-    const response = await api.post<{ data: DailyQuizSubmission }>(`/quizzes/${id}/daily-submission`)
-    return response.data.data
-  }
-
   async function setPublication(id: number, published: boolean, publicationMode?: QuizPublicationMode): Promise<QuizSummary> {
     const response = await api.put<{ data: QuizSummary }>(`/quizzes/${id}/publication`, {
       published,
@@ -353,7 +344,6 @@ export const useQuizStore = defineStore('quiz', () => {
     loadList,
     loadCatalog,
     loadDaily,
-    submitForDaily,
     setPublication,
     loadStatistics,
     load,

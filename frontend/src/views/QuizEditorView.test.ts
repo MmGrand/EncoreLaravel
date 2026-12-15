@@ -108,7 +108,7 @@ async function mount(path = '/quizzes/new'): Promise<void> {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/quizzes/new', name: 'quiz-create', component: QuizEditorView },
+      { path: '/quizzes/new', name: 'quiz-friends', component: QuizEditorView },
       { path: '/quizzes/:id/edit', name: 'quiz-edit', component: QuizEditorView },
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
     ],
