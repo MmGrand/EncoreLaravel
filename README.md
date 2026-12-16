@@ -46,7 +46,7 @@ API применяет миграции при запуске. Для загру
 docker compose exec api php artisan audio:cleanup
 ```
 
-Для автоматической очистки в production необходимо запускать `php artisan schedule:run` каждую минуту, например через cron.
+Локальный сервис `scheduler` запускает очистку аудио и подготовку квизов дня по расписанию. В production запускайте `php artisan schedule:run` каждую минуту. Настройка администратора и Deezer описана в [инструкции по квизам дня](backend/README.md#квизы-дня).
 
 ## Проверки
 

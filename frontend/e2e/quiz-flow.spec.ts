@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
 import { wavFixture } from './audio-fixtures.js'
 
 test('shows local demo history on desktop and mobile and plays a generated melody', async ({ page }) => {
@@ -25,7 +25,7 @@ test('shows local demo history on desktop and mobile and plays a generated melod
   const row = history.getByRole('row', { name: /Алексей Орлов/ })
   await expect(history.getByRole('columnheader', { name: 'Результат' })).toBeVisible()
   await expect(row).toHaveCSS('display', 'table-row')
-  await expect(row.getByRole('cell', { name: '3 из 3', exact: true })).toBeVisible()
+  await expect(row.getByRole('cell', { name: '3 из 10', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(row).toHaveCSS('display', 'grid')
   await expect(row.getByRole('link', { name: '[Демо] Мелодии на слух' })).toBeVisible()
@@ -40,6 +40,16 @@ test('shows local demo history on desktop and mobile and plays a generated melod
   expect((await audioResponse).ok()).toBe(true)
   await expect.poll(() => page.evaluate(() => document.querySelector('audio')?.currentTime ?? 0)).toBeGreaterThan(0)
   await expect(page.locator('audio')).toHaveJSProperty('duration', 30)
+
+  await page.goto('/quizzes')
+  const guestQuiz = page.locator('.quiz-card').filter({ hasText: '[Демо] Угадай исполнителя' })
+  await guestQuiz.getByRole('link', { name: 'Пройти' }).click()
+  await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+  const input = page.getByRole('textbox', { name: 'Исполнитель' })
+  await input.fill('Восходящая гамма')
+  await expect(page.getByRole('button', { name: 'Ответить' })).toBeEnabled()
+  await input.press('Enter')
+  await expect(page.getByText('Ваш ответ: Восходящая гамма')).toBeVisible()
 })
 
 test('registers, shares, plays, scores, deletes and cleans up a quiz audio object', async ({ page, browser }) => {
@@ -57,7 +67,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await page.goto('/')
   await expect(page.getByRole('heading', { name: 'Квизы дня' })).toBeVisible()
   await page.getByRole('link', { name: 'Каталог', exact: true }).click()
-  await expect(page).toHaveURL(/\/login\?redirect=\/catalog$/)
+  await expect(page).toHaveURL(/\/catalog$/)
   await page.locator('.brand').click()
   await page.getByRole('link', { name: 'Создать квиз' }).click()
   await expect(page).toHaveURL(/\/login\?redirect=\/quizzes\/new$/)
@@ -74,6 +84,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page.getByText('Для игры на рейтинг нужен аккаунт.')).toHaveCount(0)
   await page.getByRole('link', { name: 'Создать квиз' }).click()
   await expect(page).toHaveURL(/\/quizzes\/new$/)
+  await page.getByRole('link', { name: /Для друзей/ }).click()
   await page.getByRole('button', { name: 'Редактировать' }).click()
   await page.getByLabel('Текст вопроса').fill(questionText)
   await page.locator('input[type="file"]').setInputFiles({
@@ -102,6 +113,11 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   if (!quizId) throw new Error('Saved quiz ID was not present in the editor URL.')
   await expect(page.getByText('Квиз сохранён.', { exact: true })).toBeVisible()
 
+  // Exercise sharing and playing a pre-calendar ranked quiz in the isolated E2E database.
+  execFileSync('docker', ['compose', '--project-name', projectName, '--file', resolve('..', 'docker-compose.yml'),
+    '--file', resolve('..', 'docker-compose.e2e.yml'), 'exec', '--no-TTY', 'postgres', 'psql',
+    '--username', 'encore_e2e', '--dbname', 'encore_e2e', '--command',
+    `UPDATE quizzes SET legacy_publication = true, publication_mode = 'ranked' WHERE id = ${quizId}`])
   await page.goto('/quizzes')
   await page.getByLabel('Поиск по названию').fill(suffix)
   const quizCard = page.locator('li.quiz-card').filter({ hasText: quizTitle })
@@ -109,8 +125,6 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page).toHaveURL(new RegExp(`search=${suffix}`))
   await quizCard.getByText('Действия', { exact: true }).click()
   await quizCard.getByRole('button', { name: 'Опубликовать' }).click()
-  await expect(quizCard.locator('summary[aria-label="Режим публикации Рейтинговый"]')).toBeVisible()
-  await quizCard.getByRole('button', { name: 'Опубликовать квиз' }).click()
   await expect(quizCard.getByRole('status')).toHaveText('Квиз опубликован.')
   await quizCard.getByText('Действия', { exact: true }).click()
   await page.context().grantPermissions(['clipboard-write'])
@@ -229,9 +243,6 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
   await expect(page.getByRole('cell', { name: 'E2E Player', exact: true })).toBeVisible()
   await page.goto('/quizzes')
   const quizToDelete = page.locator('li.quiz-card').filter({ hasText: quizTitle })
-  await quizToDelete.getByText('Действия', { exact: true }).click()
-  await quizToDelete.getByRole('button', { name: 'Предложить для квиза дня' }).click()
-  await expect(quizToDelete.getByRole('alert')).toHaveText('Для квиза дня нужно ровно 10 вопросов.')
 
   await quizToDelete.getByText('Действия', { exact: true }).click()
   await quizToDelete.getByRole('button', { name: 'Удалить' }).click()
@@ -298,17 +309,8 @@ test('plays a published guest quiz without an account or a saved attempt', async
   await page.getByLabel('Повторите пароль').fill('local-e2e-password-123')
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
   await page.getByRole('link', { name: 'Создать квиз' }).click()
-  await page.getByRole('button', { name: 'Редактировать' }).click()
-  await page.getByLabel('Текст вопроса').fill('Кто исполняет этот фрагмент?')
-  await page.locator('input[type="file"]').setInputFiles({
-    name: 'e2e-guest-tone.wav',
-    mimeType: 'audio/wav',
-    buffer: wavFixture(30),
-  })
-  await page.getByRole('button', { name: 'Применить фрагмент' }).click({ timeout: 20_000 })
-  await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')
-  await page.getByRole('textbox', { name: 'Вариант 2' }).fill('Другой ответ')
-  await page.getByRole('button', { name: 'К вопросам' }).first().click()
+  await page.getByRole('link', { name: /Для друзей/ }).click()
+  await addTenQuestions(page)
   await page.getByLabel('Название').fill(quizTitle)
   await page.getByRole('button', { name: 'Сохранить квиз' }).click()
   await expect(page.getByText('Квиз сохранён.', { exact: true })).toBeVisible()
@@ -317,12 +319,6 @@ test('plays a published guest quiz without an account or a saved attempt', async
   const card = page.locator('.quiz-card').filter({ hasText: quizTitle })
   await card.getByText('Действия', { exact: true }).click()
   await card.getByRole('button', { name: 'Опубликовать' }).click()
-  const rankedMode = card.locator('summary[aria-label="Режим публикации Рейтинговый"]')
-  await expect(rankedMode).toBeFocused()
-  await rankedMode.press('Enter')
-  await card.getByRole('button', { name: 'Гостевой', exact: true }).press('Enter')
-  await expect(card.locator('summary[aria-label="Режим публикации Гостевой"]')).toBeFocused()
-  await card.getByRole('button', { name: 'Опубликовать квиз' }).click()
   await expect(card.getByRole('status')).toHaveText('Квиз опубликован.')
   const link = card.getByRole('link', { name: 'Пройти' })
   await expect(link).toHaveAttribute('href', /^\/quizzes\/\d+\/guest$/)
@@ -335,12 +331,48 @@ test('plays a published guest quiz without an account or a saved attempt', async
     await expect(guest).toHaveURL(guestUrl)
     await guest.getByRole('button', { name: 'Воспроизвести аудио' }).click()
     await expect.poll(() => guest.locator('audio').evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(0)
-    await guest.getByText('Тестовый тон', { exact: true }).click()
+    for (let index = 0; index < 10; index++) {
+      if (index > 0) await guest.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+      await guest.getByText('Тестовый тон', { exact: true }).click()
+      if (index < 9) await guest.getByRole('button', { name: 'Следующий трек' }).click()
+    }
     await guest.getByRole('button', { name: 'Посмотреть результат' }).click()
-    await expect(guest.getByRole('heading', { name: 'Правильных ответов: 1 из 1' })).toBeVisible()
+    await expect(guest.getByRole('heading', { name: 'Правильных ответов: 10 из 10' })).toBeVisible()
     await expect(guest.getByText('Результат этого прохождения не сохранён.')).toBeVisible()
     await expect(guest).toHaveURL(guestUrl)
   } finally {
     await guestContext.close()
   }
+})
+
+async function addTenQuestions(page: Page) {
+  for (let index = 0; index < 10; index++) {
+    await page.locator('input[type="file"]').setInputFiles({
+      name: 'e2e-tone.wav', mimeType: 'audio/wav', buffer: wavFixture(30),
+    })
+    await page.getByRole('button', { name: 'Применить фрагмент' }).click({ timeout: 20_000 })
+    await page.getByLabel('Текст вопроса').fill('Кто исполняет этот фрагмент?')
+    await page.getByRole('textbox', { name: 'Вариант 1' }).fill('Тестовый тон')
+    await page.getByRole('textbox', { name: 'Вариант 2' }).fill('Другой ответ')
+    await page.getByRole('button', { name: 'К вопросам' }).first().click()
+  }
+}
+
+test('admin reserves and publishes a complete daily quiz from the calendar', async ({ page }) => {
+  const project = process.env.E2E_PROJECT_NAME
+  if (!project) throw new Error('Run through the isolated E2E project')
+  execFileSync('docker', ['compose', '--project-name', project, '--file', resolve('..', 'docker-compose.yml'),
+    '--file', resolve('..', 'docker-compose.e2e.yml'), 'exec', '--no-TTY', 'api', 'php', 'artisan', 'db:seed', '--class=LocalDemoSeeder'])
+  await page.goto('/login?redirect=/quizzes/new')
+  await page.getByLabel('Электронная почта').fill('test@mail.ru')
+  await page.locator('input[name="password"]').fill('sefa12331')
+  await page.getByRole('button', { name: 'Войти', exact: true }).click()
+  await page.getByRole('button', { name: /Рейтинговый на дату/ }).click()
+  await page.getByRole('button', { name: /Свободно/ }).first().click()
+  await expect(page.getByText('Дата выпуска', { exact: false })).toBeVisible()
+  await addTenQuestions(page)
+  const title = 'Календарь ' + randomUUID()
+  await page.getByLabel('Название').fill(title)
+  await page.getByRole('button', { name: /Запланировать на/ }).click()
+  await expect(page.locator('.quiz-card').filter({ hasText: title })).toContainText('Выпуск назначен')
 })

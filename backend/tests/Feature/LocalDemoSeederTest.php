@@ -34,7 +34,7 @@ class LocalDemoSeederTest extends TestCase
         $this->assertDatabaseCount('users', 5);
         $this->assertModelExists($existing);
         $this->assertDatabaseCount('quizzes', 3);
-        $this->assertDatabaseCount('questions', 9);
+        $this->assertDatabaseCount('questions', 30);
         $this->assertDatabaseCount('quiz_attempts', 2);
         $this->assertDatabaseCount('audio_deletions', 0);
         $this->assertEqualsCanonicalizing($files, $disk->allFiles());
@@ -57,9 +57,12 @@ class LocalDemoSeederTest extends TestCase
         $this->assertSame('choice', $ranked->answer_mode);
         $this->assertTrue($guest->is_published);
         $this->assertSame('text', $guest->answer_mode);
-        $this->assertFalse($author->quizzes()->whereNull('publication_mode')->sole()->is_published);
+        $draft = $author->quizzes()->whereNull('publication_mode')->sole();
+        $this->assertFalse($draft->is_published);
+        $this->actingAs($author)->putJson("/api/quizzes/$draft->id/publication", ['published' => true])
+            ->assertOk()->assertJsonPath('data.is_published', true);
 
-        $this->actingAs($author)->getJson("/api/quizzes/$ranked->id/leaderboard")
+        $this->getJson("/api/quizzes/$ranked->id/leaderboard")
             ->assertOk()->assertJsonPath('meta.total', 2);
         $this->getJson('/api/statistics')->assertOk()->assertJsonPath('attempt_count', 2);
     }
@@ -89,6 +92,6 @@ class LocalDemoSeederTest extends TestCase
 
         $this->assertDatabaseCount('quizzes', 0);
         $this->assertDatabaseCount('questions', 0);
-        $this->assertDatabaseCount('audio_deletions', 3);
+        $this->assertDatabaseCount('audio_deletions', 10);
     }
 }

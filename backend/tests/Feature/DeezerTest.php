@@ -27,7 +27,14 @@ class DeezerTest extends TestCase
                     'album' => ['cover_small' => $cover], 'duration' => 185],
                 ['id' => 8, 'title' => 'Другая песня', 'artist' => ['name' => 'Группа']],
             ]])->push(['error' => ['code' => 4]]),
-            'api.deezer.com/track/7' => Http::response(['id' => 7, 'title' => 'Песня', 'artist' => ['name' => 'Группа'], 'preview' => self::URL]),
+            'api.deezer.com/track/7' => Http::response([
+                'id' => 7, 'title' => 'Песня', 'artist' => ['name' => 'Группа'], 'preview' => self::URL,
+                'contributors' => [
+                    ['name' => 'группа', 'role' => 'Main'],
+                    ['name' => 'Соисполнитель', 'role' => 'Featured'],
+                    ['name' => 'Автор текста', 'role' => 'Lyricist'],
+                ],
+            ]),
             'api.deezer.com/track/8' => Http::response(['id' => 8, 'preview' => '']),
         ]);
         $this->getJson('/api/deezer/search?q=artist')->assertOk()->assertJsonPath('data.0.cover', $cover)
@@ -35,10 +42,44 @@ class DeezerTest extends TestCase
             ->assertJsonPath('data.1.cover', null);
         Http::assertSentCount(1);
         $this->getJson('/api/deezer/tracks/7/preview')->assertOk()->assertExactJson([
-            'id' => 7, 'title' => 'Песня', 'artist' => 'Группа', 'playback_url' => self::URL,
+            'id' => 7, 'title' => 'Песня', 'artist' => 'Группа', 'artists' => ['Группа', 'Соисполнитель'], 'playback_url' => self::URL,
         ]);
         $this->getJson('/api/deezer/tracks/8/preview')->assertUnprocessable();
         $this->getJson('/api/deezer/search?q=artist')->assertTooManyRequests();
+    }
+
+    public function test_sync_adds_credited_artists_to_an_existing_question_and_accepts_each_artist(): void
+    {
+        config(['services.deezer.enabled' => true]);
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.deezer.com/track/3410229851' => Http::response([
+                'id' => 3410229851,
+                'artist' => ['name' => 'Disco Lines'],
+                'contributors' => [['name' => 'Tinashe', 'role' => 'Main']],
+            ]),
+        ]);
+        $owner = User::factory()->create();
+        $quiz = $this->actingAs($owner)->postJson('/api/quizzes', [
+            'title' => 'Квиз', 'answer_mode' => 'text',
+            'questions' => [[
+                'text' => 'Угадайте исполнителя',
+                'deezer_track' => ['id' => 3410229851, 'title' => 'No Broke Boys', 'artist' => 'Disco Lines'],
+                'text_answer' => ['artist' => 'Disco Lines', 'song_title' => 'No Broke Boys'],
+            ]],
+        ])->assertCreated()->json('data');
+        $this->artisan('deezer:sync-artists')->assertSuccessful();
+        $this->artisan('deezer:sync-artists')->assertSuccessful();
+        $this->putJson('/api/quizzes/'.$quiz['id'], $quiz)->assertOk()
+            ->assertJsonPath('data.questions.0.deezer_track.artists', ['Disco Lines', 'Tinashe']);
+        $owner->quizzes()->whereKey($quiz['id'])->update(['is_published' => true, 'publication_mode' => 'guest']);
+
+        $url = '/api/quizzes/'.$quiz['id'].'/guest-play/questions/'.$quiz['questions'][0]['id'].'/answer';
+        foreach (['Tinashe', 'Disco Lines'] as $name) {
+            $this->postJson($url, ['answer_text' => $name])->assertOk()
+                ->assertJsonPath('is_correct', true)->assertJsonPath('correct_artist', 'Disco Lines, Tinashe');
+        }
+        Http::assertSentCount(1);
     }
 
     public function test_preview_question_round_trips_and_failed_ranked_preflight_can_be_retried(): void

@@ -204,6 +204,20 @@ class QuizAttemptEvaluatorTest extends TestCase
         self::assertFalse((new QuizAttemptEvaluator)->evaluateQuestion($question, 'aha')['is_correct']);
     }
 
+    public function test_author_exclusions_and_custom_answers_override_provider_credits(): void
+    {
+        $question = $this->question(11, []);
+        $question->deezer_track = ['artist' => 'Disco Lines', 'artists' => ['Disco Lines', 'Tinashe']];
+        $evaluator = new QuizAttemptEvaluator;
+        $question->text_answer = ['artist' => 'Disco Lines', 'excluded' => ['Tinashe']];
+        self::assertFalse($evaluator->evaluateQuestion($question, 'Tinashe')['is_correct']);
+        self::assertSame('Disco Lines', $evaluator->evaluateQuestion($question, 'Disco Lines')['correct_artist']);
+
+        $question->text_answer = ['artist' => 'Кавер'];
+        self::assertFalse($evaluator->evaluateQuestion($question, 'Tinashe')['is_correct']);
+        self::assertTrue($evaluator->evaluateQuestion($question, 'Кавер')['is_correct']);
+    }
+
     #[TestWith(['Earth, Wind & Fire', 'Earth, Wind & Fire', 'earth wind & fire', true])]
     #[TestWith(['Earth, Wind & Fire', 'Earth, Wind & Fire', 'Earth', false])]
     #[TestWith(['Earth, Wind & Fire', 'Earth, Wind & Fire', 'Wind & Fire', false])]

@@ -23,8 +23,10 @@ class QuizPublicationController extends Controller
             $requested = $data['publication_mode'] ?? null;
             abort_if($mode !== null && $requested !== null && $mode !== $requested, 409, 'Режим уже опубликованного квиза нельзя изменить.');
 
+            abort_if($quiz->reserved_until !== null || ($mode === null && $requested === Quiz::PUBLICATION_RANKED), 422, 'Рейтинговые квизы публикуются через календарь.');
+            abort_if($data['published'] && ! $quiz->legacy_publication && $quiz->questions()->count() !== 10, 422, 'Для публикации нужно ровно 10 вопросов.');
             $quiz->is_published = $data['published'];
-            $quiz->publication_mode = $mode ?? ($quiz->is_published ? ($requested ?? Quiz::PUBLICATION_RANKED) : null);
+            $quiz->publication_mode = $mode ?? ($quiz->is_published ? ($requested ?? Quiz::PUBLICATION_GUEST) : null);
             $quiz->saveOrFail();
 
             return $quiz;

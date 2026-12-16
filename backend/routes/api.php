@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\Api\AudioController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\DailyCalendarController;
 use App\Http\Controllers\Api\DailyQuizController;
 use App\Http\Controllers\Api\DeezerController;
 use App\Http\Controllers\Api\GuestQuizPlayController;
@@ -16,6 +17,7 @@ use App\Http\Resources\UserResource;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 
+Route::get('/catalog/quizzes', [QuizCatalogController::class, 'index']);
 Route::get('/daily-quizzes/today', [DailyQuizController::class, 'today']);
 
 Route::middleware('throttle:auth')->group(function () {
@@ -35,11 +37,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::patch('/profile', [ProfileController::class, 'update']);
     Route::get('/profiles/{id}', [ProfileController::class, 'show'])->whereNumber('id');
     Route::get('/statistics', [StatisticsController::class, 'show']);
-    Route::get('/catalog/quizzes', [QuizCatalogController::class, 'index']);
     Route::get('/my/attempts', [MyQuizAttemptController::class, 'index']);
     Route::apiResource('quizzes', QuizController::class)->except(['update', 'show', 'destroy']);
     Route::put('/quizzes/{id}/publication', [QuizPublicationController::class, 'update']);
-    Route::post('/quizzes/{id}/daily-submission', [DailyQuizController::class, 'submit'])->whereNumber('id');
+    Route::get('/daily-quizzes/calendar', [DailyCalendarController::class, 'index']);
+    Route::post('/daily-quizzes/reservations', [DailyCalendarController::class, 'reserve']);
+    Route::delete('/quizzes/{id}/reservation', [DailyCalendarController::class, 'release']);
+    Route::put('/quizzes/{id}/schedule', [DailyCalendarController::class, 'schedule']);
     Route::get('/quizzes/{id}/play', [QuizController::class, 'play']);
     Route::get('/quizzes/{id}/ranked-play', [RankedQuizPlayController::class, 'show']);
     Route::post('/quizzes/{id}/ranked-play/questions', [RankedQuizPlayController::class, 'start']);

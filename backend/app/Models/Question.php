@@ -16,7 +16,7 @@ use Illuminate\Support\Carbon;
  * @property int $quiz_id Идентификатор квиза, которому принадлежит вопрос.
  * @property string $text Текст вопроса.
  * @property string $audio_path Ключ аудиофайла или внутренний идентификатор превью.
- * @property array{id: int, title: string, artist: string}|null $deezer_track Запись Deezer для редактора и результатов.
+ * @property array{id: int, title: string, artist: string, artists?: list<string>}|null $deezer_track Запись Deezer для редактора и результатов.
  * @property int $audio_duration_ms Длительность аудиофайла в миллисекундах.
  * @property int $position Порядковый номер вопроса в квизе.
  * @property array{artist: string, song_title: string, alternatives: list<string>, excluded: list<string>}|null $text_answer Данные для текстового ответа.

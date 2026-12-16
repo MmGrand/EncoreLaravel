@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { isAxiosError } from 'axios'
-import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
@@ -16,13 +16,6 @@ const router = useRouter()
 const loading = ref(true)
 const deleting = ref<number | null>(null)
 const publishing = ref<number | null>(null)
-const submitting = ref<number | null>(null)
-const choosingPublication = ref<number | null>(null)
-const publicationMode = ref<QuizPublicationMode>('ranked')
-const publicationOptions: { value: QuizPublicationMode; label: string }[] = [
-  { value: 'ranked', label: 'Рейтинговый' },
-  { value: 'guest', label: 'Гостевой' },
-]
 const actionFeedback = ref<{ quizId: number; message: string; error?: boolean } | null>(null)
 const feedbackVersion = ref(0)
 const actionClass = 'block w-full rounded-lg px-3 py-2 text-left text-sm font-medium hover:bg-[var(--surface-input)] focus-visible:bg-[var(--surface-input)]'
@@ -101,65 +94,42 @@ onBeforeUnmount(() => {
 async function remove(id: number): Promise<void> {
   if (!await requestConfirmation('Удалить квиз, все его вопросы и историю прохождений?', 'Удалить квиз')) return
   deleting.value = id
-  error.value = ''
+  actionFeedback.value = null
   try {
     await store.remove(id)
     await load()
   } catch {
-    error.value = 'Не удалось удалить квиз. Попробуйте ещё раз.'
+    actionFeedback.value = { quizId: id, error: true, message: 'Не удалось удалить квиз. Попробуйте ещё раз.' }
   } finally {
     deleting.value = null
   }
 }
 
 async function choosePublication(quiz: QuizSummary): Promise<void> {
-  if (quiz.is_published || quiz.publication_mode) {
-    await setPublication(quiz, !quiz.is_published)
-    return
-  }
-
-  choosingPublication.value = quiz.id
-  publicationMode.value = 'ranked'
-  await nextTick()
-  document.getElementById(`publication-mode-${quiz.id}`)?.querySelector('summary')?.focus()
+  await setPublication(quiz, !quiz.is_published, quiz.publication_mode ?? 'guest')
 }
 
 async function setPublication(quiz: QuizSummary, published: boolean, mode?: QuizPublicationMode): Promise<void> {
   publishing.value = quiz.id
-  error.value = ''
   actionFeedback.value = null
   try {
     const updated = mode
       ? await store.setPublication(quiz.id, published, mode)
       : await store.setPublication(quiz.id, published)
     const index = store.quizzes.findIndex((item) => item.id === quiz.id)
-    if (index >= 0) store.quizzes[index] = { ...updated, daily_submission: store.quizzes[index]?.daily_submission }
-    choosingPublication.value = null
+    if (index >= 0) store.quizzes[index] = updated
     actionFeedback.value = { quizId: quiz.id, message: updated.is_published ? 'Квиз опубликован.' : 'Квиз снят с публикации.' }
     feedbackVersion.value++
-  } catch {
-    error.value = published
+  } catch (caught) {
+    const fallback = published
       ? 'Не удалось опубликовать квиз. Попробуйте ещё раз.'
       : 'Не удалось снять квиз с публикации. Попробуйте ещё раз.'
+    const message = isAxiosError<{ message?: string }>(caught) && caught.response?.status === 422
+      ? caught.response.data?.message || 'Проверьте данные квиза.'
+      : fallback
+    actionFeedback.value = { quizId: quiz.id, message, error: true }
   } finally {
     publishing.value = null
-  }
-}
-
-async function submitForDaily(id: number): Promise<void> {
-  submitting.value = id
-  actionFeedback.value = null
-  try {
-    const submission = await store.submitForDaily(id)
-    const quiz = store.quizzes.find(item => item.id === id)
-    if (quiz) quiz.daily_submission = submission
-  } catch (error) {
-    const message = isAxiosError(error) && error.response?.status === 422
-      ? 'Для квиза дня нужно ровно 10 вопросов.'
-      : 'Не удалось отправить заявку. Попробуйте ещё раз.'
-    actionFeedback.value = { quizId: id, message, error: true }
-  } finally {
-    submitting.value = null
   }
 }
 
@@ -214,63 +184,45 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
           <p class="eyebrow">{{ quiz.publication_mode === 'guest' ? 'Гостевой квиз' : 'Квиз' }}</p>
           <h2 class="section-title mt-3">{{ quiz.title }}</h2>
           <p v-if="quiz.description" class="muted mt-2 text-sm leading-6">{{ quiz.description }}</p>
-          <p v-if="quiz.daily_submission" class="muted mt-2 text-sm" role="status">
-            {{ quiz.daily_submission.status === 'scheduled'
-              ? `Квиз дня назначен на ${quiz.daily_submission.date?.split('-').reverse().join('.')}.`
-              : quiz.daily_submission.status === 'pending' ? 'Заявка на квиз дня на рассмотрении.' : 'Заявка на квиз дня отклонена.' }}
-          </p>
+          <p v-if="quiz.reserved_until" class="muted mt-2 text-sm">{{ quiz.is_published ? 'Выпуск назначен' : new Date(quiz.reserved_until) > new Date() ? 'Дата забронирована' : 'Выберите новую дату' }} · {{ quiz.reserved_date }}</p>
         </div>
         <div class="quiz-card-actions justify-between">
-          <RouterLink :to="{ name: quiz.is_published && quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play', params: { id: quiz.id }, query: route.query }"
+          <RouterLink v-if="!quiz.reserved_until || (quiz.is_published && new Date(quiz.reserved_date + 'T00:00:00+03:00') <= new Date())" :to="{ name: quiz.is_published && quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play', params: { id: quiz.id }, query: route.query }"
             class="button button-primary">Пройти</RouterLink>
-          <DisclosureDropdown compact :label="`Действия для квиза «${quiz.title}»`">
+          <DisclosureDropdown v-if="!(quiz.reserved_until && quiz.is_published)" compact :label="`Действия для квиза «${quiz.title}»`">
             <template #trigger>Действия</template>
             <template #default="{ close }">
               <RouterLink :to="{ name: 'quiz-edit', params: { id: quiz.id }, query: route.query }"
                 :class="actionClass" @click="close(false)">Редактировать</RouterLink>
               <RouterLink :to="{ name: 'quiz-attempts', params: { id: quiz.id }, query: route.query }"
                 :class="actionClass" @click="close(false)">История</RouterLink>
-              <RouterLink v-if="quiz.publication_mode !== 'guest'" :to="{ name: 'quiz-leaderboard', params: { id: quiz.id }, query: route.query }"
+              <RouterLink v-if="quiz.publication_mode === 'ranked'" :to="{ name: 'quiz-leaderboard', params: { id: quiz.id }, query: route.query }"
                 :class="actionClass" @click="close(false)">Турнирная таблица</RouterLink>
               <hr class="my-0.5 border-[var(--border)]">
-              <button type="button" :class="actionClass" :disabled="publishing === quiz.id"
+              <button v-if="!quiz.reserved_until" type="button" :class="actionClass" :disabled="publishing === quiz.id"
                 @click="close(); choosePublication(quiz)">
                 {{ publishing === quiz.id ? 'Сохранение…' : quiz.is_published ? 'Снять с публикации' : 'Опубликовать' }}
               </button>
               <button v-if="quiz.is_published" type="button" :class="actionClass" @click="close(); copyShareLink(quiz)">
                 Скопировать ссылку
               </button>
-              <button v-if="!quiz.daily_submission" type="button" :class="actionClass" :disabled="submitting !== null"
-                @click="close(); submitForDaily(quiz.id)">Предложить для квиза дня</button>
               <hr class="my-0.5 border-[var(--border)]">
               <button type="button" :disabled="deleting !== null" :class="actionClass" class="text-[var(--danger)]"
                 @click="close(); remove(quiz.id)">Удалить</button>
             </template>
           </DisclosureDropdown>
           <p v-if="publishing === quiz.id" role="status" class="muted basis-full text-sm">Сохраняем изменения…</p>
-          <p v-else-if="submitting === quiz.id" role="status" class="muted basis-full text-sm">Отправляем заявку…</p>
           <template v-else-if="actionFeedback?.quizId === quiz.id">
-            <p v-if="actionFeedback.error" role="alert" class="notice notice-error basis-full">{{ actionFeedback.message }}</p>
+            <div v-if="actionFeedback.error" class="notice notice-error flex basis-full items-center justify-between gap-2">
+              <p role="alert">{{ actionFeedback.message }}</p>
+              <button type="button" class="grid size-9 shrink-0 place-items-center rounded-lg text-xl hover:bg-(--surface-input)"
+                aria-label="Закрыть уведомление" @click="actionFeedback = null">×</button>
+            </div>
             <SuccessNotice v-else :key="feedbackVersion" @dismiss="actionFeedback = null">
               {{ actionFeedback.message }}
             </SuccessNotice>
           </template>
         </div>
-        <form v-if="choosingPublication === quiz.id" class="grid gap-3" @submit.prevent="setPublication(quiz, true, publicationMode)">
-          <OptionDropdown :id="`publication-mode-${quiz.id}`" label="Режим публикации" :value="publicationMode"
-            :options="publicationOptions" :disabled="publishing !== null" :described-by="`publication-help-${quiz.id}`"
-            @select="publicationMode = $event" />
-          <p :id="`publication-help-${quiz.id}`" class="muted text-sm">
-            {{ publicationMode === 'guest'
-              ? 'Друзья смогут сыграть без аккаунта. Результаты не сохраняются.'
-              : 'Игрокам нужен аккаунт. Первое прохождение учитывается в рейтинге.' }}
-            После публикации режим изменить нельзя.
-          </p>
-          <div class="editor-actions">
-            <button type="submit" class="button button-primary" :disabled="publishing !== null">Опубликовать квиз</button>
-            <button type="button" class="button button-secondary" :disabled="publishing !== null" @click="choosingPublication = null">Отмена</button>
-          </div>
-        </form>
       </li>
     </ul>
     <nav v-if="!loading && !error && result && result.meta.last_page > 1" aria-label="Страницы квизов" class="editor-actions">

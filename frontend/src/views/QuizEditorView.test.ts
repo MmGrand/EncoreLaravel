@@ -108,7 +108,7 @@ async function mount(path = '/quizzes/new'): Promise<void> {
   router = createRouter({
     history: createMemoryHistory(),
     routes: [
-      { path: '/quizzes/new', name: 'quiz-create', component: QuizEditorView },
+      { path: '/quizzes/new', name: 'quiz-friends', component: QuizEditorView },
       { path: '/quizzes/:id/edit', name: 'quiz-edit', component: QuizEditorView },
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
     ],
@@ -148,7 +148,7 @@ describe('quiz editor', () => {
     await chooseAnswerMode('Ввод исполнителя')
     button('Найти в Deezer').click()
     await nextTick()
-    const track = { id: 7, artist: 'Группа', title: 'Песня' }
+    const track = { id: 7, artist: 'Группа', artists: ['Группа', 'Соисполнитель'], title: 'Песня' }
     vi.mocked(api.get)
       .mockResolvedValueOnce({ data: { data: [{ ...track, title: 'Песня из поиска', cover: 'https://e-cdn.dzcdn.net/cover', duration: 185 }] } })
       .mockResolvedValueOnce({ data: { ...track, playback_url: 'https://cdn.dzcdn.net/preview' } })

@@ -15,7 +15,7 @@ class QuizListReader
     public function paginate(User $user, array $data): LengthAwarePaginator
     {
         return $this->paginateQuery(
-            Quiz::query()->whereBelongsTo($user)->whereDoesntHave('dailyRelease')->with('dailySubmission.release'),
+            Quiz::query()->whereBelongsTo($user)->where(fn ($query) => $query->whereDoesntHave('dailyRelease')->orWhereNotNull('reserved_until')),
             $data
         );
     }

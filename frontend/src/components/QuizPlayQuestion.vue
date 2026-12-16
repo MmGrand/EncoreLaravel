@@ -81,12 +81,15 @@ function submitText(): void {
     <p v-else-if="ranked && timerStarted && !answered" class="muted text-sm">Таймер запущен и включает загрузку аудио.</p>
     <p v-else-if="!timerStarted && !answered" class="muted text-sm">{{ textMode ? 'Включите аудио, чтобы ввести ответ.' : 'Включите аудио, чтобы выбрать ответ.' }}</p>
     <template v-if="textMode">
-      <form v-if="!answered" class="grid gap-3 sm:grid-cols-[1fr_auto] sm:items-end" @submit.prevent="submitText">
-        <label class="field">Исполнитель
-          <input v-model="text" class="input" type="text" maxlength="255" autocomplete="off"
+      <form v-if="!answered" class="flex items-end gap-2" @submit.prevent="submitText">
+        <label class="field min-w-0 flex-1">Исполнитель
+          <input v-model="text" class="input" type="text" enterkeyhint="send" maxlength="255" autocomplete="off"
             :disabled="!canAnswer" />
         </label>
-        <button type="submit" class="button button-primary" :disabled="!canAnswer || !text.trim()">Ответить</button>
+        <button type="submit" class="button button-primary icon-button shrink-0" aria-label="Ответить"
+          title="Ответить (Enter)" :disabled="!canAnswer || !text.trim()"><span aria-hidden="true">✓</span></button>
+        <button type="button" class="button button-secondary icon-button shrink-0" aria-label="Пропустить"
+          title="Пропустить" :disabled="!canSkip" @click="emit('answer', null)"><span aria-hidden="true">⏭</span></button>
       </form>
       <div v-if="textFeedback" class="grid gap-1" role="status">
         <p v-if="submittedText !== null && submittedText !== undefined">Ваш ответ: {{ submittedText }}</p>
@@ -120,8 +123,10 @@ function submitText(): void {
     <p v-if="correctOptionId !== null" role="status" class="play-answer-correct">
       {{ selectedOptionId === correctOptionId ? 'Верно!' : `Правильный ответ: ${question.options.find(option => option.id === correctOptionId)?.text ?? 'Вариант недоступен'}` }}
     </p>
-    <button v-if="!answered" type="button" class="button button-secondary play-next"
-      :disabled="!canSkip" @click="emit('answer', null)">Пропустить</button>
+    <button v-if="!textMode && !answered" type="button" class="button button-secondary icon-button ml-auto"
+      aria-label="Пропустить" title="Пропустить" :disabled="!canSkip" @click="emit('answer', null)">
+      <span aria-hidden="true">⏭</span>
+    </button>
     <slot />
   </div>
 </template>

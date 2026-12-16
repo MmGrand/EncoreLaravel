@@ -17,17 +17,22 @@ class QuizRequest extends FormRequest
     {
         $textMode = $this->input('answer_mode') === 'text';
 
+        $existing = $this->route('id') ? $this->user()->quizzes()->find($this->route('id')) : null;
+        $limit = max(10, $existing?->questions()->count() ?? 0);
+
         return [
             'title' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string', 'max:2000'],
             'answer_mode' => ['sometimes', 'required', Rule::in(['choice', 'text'])],
-            'questions' => ['required', 'array', 'min:1', 'list'],
+            'questions' => ['required', 'array', 'min:1', 'max:'.$limit, 'list'],
             'questions.*.id' => ['sometimes', 'integer', 'min:1', 'distinct'],
             'questions.*.text' => ['required', 'string'],
             'questions.*.audio_path' => ['required_without:questions.*.deezer_track', 'nullable', 'string', 'max:255', 'distinct'],
-            'questions.*.deezer_track' => ['sometimes', 'required', 'array:id,artist,title'],
+            'questions.*.deezer_track' => ['sometimes', 'required', 'array:id,artist,artists,title'],
             'questions.*.deezer_track.id' => ['required_with:questions.*.deezer_track', 'integer', 'min:1'],
             'questions.*.deezer_track.artist' => ['required_with:questions.*.deezer_track', 'string', 'max:255'],
+            'questions.*.deezer_track.artists' => ['sometimes', 'array', 'list'],
+            'questions.*.deezer_track.artists.*' => ['required', 'string', 'max:255'],
             'questions.*.deezer_track.title' => ['required_with:questions.*.deezer_track', 'string', 'max:255'],
             'questions.*.audio_duration_ms' => ['sometimes', 'integer', 'min:0'],
             'questions.*.options' => $textMode ? ['sometimes', 'array', 'size:0'] : ['required', 'array', 'list', 'min:2', 'max:6'],

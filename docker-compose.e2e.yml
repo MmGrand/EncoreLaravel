@@ -3,6 +3,7 @@ services:
     image: ${E2E_API_IMAGE:?Set E2E_API_IMAGE}
     env_file: !reset []
     environment:
+      DAILY_QUIZ_ADMIN_ID: 1
       APP_ENV: local
       APP_DEBUG: "false"
       LOG_CHANNEL: stderr

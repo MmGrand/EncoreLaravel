@@ -16,6 +16,13 @@ class LocalDemoSeeder extends Seeder
         'Восходящая гамма' => [60, 62, 64, 67, 69, 72, 74, 76],
         'Нисходящая гамма' => [79, 76, 74, 72, 69, 67, 64, 60],
         'Чередование нот' => [60, 67, 60, 67, 62, 69, 62, 69],
+        'Восходящие скачки' => [60, 60, 65, 65, 72, 72, 77, 77],
+        'Нисходящие скачки' => [79, 79, 74, 74, 67, 67, 62, 62],
+        'Мелодия-арка' => [60, 64, 67, 72, 76, 72, 67, 64],
+        'Движение вниз и вверх' => [76, 72, 69, 64, 60, 64, 69, 72],
+        'Повтор одной ноты' => [67, 67, 67, 67, 67, 67, 67, 67],
+        'Ступень вверх и назад' => [60, 62, 60, 62, 60, 62, 60, 62],
+        'Повтор восходящего мотива' => [60, 62, 64, 67, 60, 62, 64, 67],
     ];
 
     public function run(QuizAudio $audio): void
@@ -36,7 +43,7 @@ class LocalDemoSeeder extends Seeder
 
         $this->createQuiz($audio, $author, '[Демо] Мелодии на слух', Quiz::PUBLICATION_RANKED, 0, [[$firstPlayer, 3, 12500], [$secondPlayer, 2, 18100]]);
         $this->createQuiz($audio, $author, '[Демо] Угадай исполнителя', Quiz::PUBLICATION_GUEST, 5);
-        $this->createQuiz($audio, $author, '[Демо] Черновик музыкального квиза', null, -5);
+        $this->createQuiz($audio, $author, '[Демо] Черновик на 10 вопросов', null, -5);
     }
 
     /**
@@ -82,7 +89,7 @@ class LocalDemoSeeder extends Seeder
 
             $quiz = $author->quizzes()->create([
                 'title' => $title,
-                'description' => 'Три сгенерированные мелодии для локальной проверки Encore.',
+                'description' => 'Десять сгенерированных мелодий для локальной проверки Encore.',
                 'answer_mode' => $mode === Quiz::PUBLICATION_GUEST ? 'text' : 'choice',
             ]);
             $quiz->forceFill([
@@ -120,9 +127,12 @@ class LocalDemoSeeder extends Seeder
                 throw new RuntimeException('Не удалось записать демо-аудио в локальное хранилище.');
             }
 
+            $options = [$label, $labels[($position + 1) % count($labels)], $labels[($position + 2) % count($labels)]];
+            $offset = $position % count($options);
+            $options = array_merge(array_slice($options, $offset), array_slice($options, 0, $offset));
             $question = $quiz->questions()->create([
                 'text' => $textMode
-                    ? 'Угадайте имя исполнителя по мелодии: «Восходящая гамма», «Нисходящая гамма» или «Чередование нот».'
+                    ? 'Введите имя исполнителя: «'.implode('», «', $options).'».'
                     : 'Как меняются ноты в этой мелодии?',
                 'position' => $position,
                 'audio_path' => $path,
@@ -135,11 +145,11 @@ class LocalDemoSeeder extends Seeder
                 ] : null,
             ]);
             if (! $textMode) {
-                foreach ($labels as $index => $option) {
+                foreach ($options as $index => $option) {
                     $question->options()->create([
                         'text' => $option,
                         'position' => $index,
-                        'is_correct' => $index === $position,
+                        'is_correct' => $option === $label,
                     ]);
                 }
             }
