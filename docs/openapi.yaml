@@ -1414,6 +1414,10 @@ components:
         id: { type: integer, minimum: 1 }
         title: { type: string, maxLength: 255 }
         artist: { type: string, maxLength: 255 }
+        artists:
+          type: array
+          description: Исполнители записи по данным Deezer. При исходном ответе Deezer засчитывается имя каждого исполнителя.
+          items: { type: string, maxLength: 255 }
     Question:
       type: object
       required: [id, text, audio_path, audio_duration_ms, position, options]

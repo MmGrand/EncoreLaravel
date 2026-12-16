@@ -4,6 +4,7 @@ namespace App\Services;
 
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Str;
 
 class Deezer
 {
@@ -17,12 +18,28 @@ class Deezer
             ->values()->all();
     }
 
+    /** @return list<int> */
     public function genreTracks(int $genre): array
     {
         $tracks = $this->request("chart/{$genre}/tracks", ['limit' => 80])['data'] ?? null;
         abort_unless(is_array($tracks), 503, 'Некорректный ответ жанрового чарта Deezer.');
 
-        return collect($tracks)->pluck('id')->filter(fn ($id) => is_numeric($id) && $id > 0)->values()->all();
+        return collect($tracks)->pluck('id')->filter(fn ($id) => is_numeric($id) && $id > 0)
+            ->map(fn ($id) => (int) $id)->values()->all();
+    }
+
+    /** @return list<array{id: int, rank: int}> */
+    public function themeTracks(string $keyword): array
+    {
+        $tracks = $this->request('search', ['q' => $keyword, 'order' => 'RANKING', 'limit' => 40])['data'] ?? null;
+        abort_unless(is_array($tracks), 503, 'Некорректный ответ поиска Deezer.');
+        $keyword = Str::lower($keyword);
+
+        return collect($tracks)
+            ->filter(fn ($track) => is_numeric($track['id'] ?? null) && $track['id'] > 0
+                && is_string($track['title'] ?? null) && Str::contains(Str::lower($track['title']), $keyword))
+            ->map(fn (array $track) => ['id' => (int) $track['id'], 'rank' => (int) ($track['rank'] ?? 0)])
+            ->values()->all();
     }
 
     public function search(string $query): array
@@ -50,6 +67,7 @@ class Deezer
             'id' => $id,
             'title' => $track['title'] ?? null,
             'artist' => $track['artist']['name'] ?? null,
+            'artists' => $this->creditedArtists($track),
             'playback_url' => $url,
         ];
     }
@@ -57,6 +75,29 @@ class Deezer
     public function playback(int $id): string
     {
         return $this->track($id)['playback_url'];
+    }
+
+    /** @return list<string> */
+    public function trackArtists(int $id): array
+    {
+        $track = $this->request("track/{$id}");
+        abort_unless((int) ($track['id'] ?? 0) === $id, 422, 'Запись недоступна в Deezer.');
+
+        return $this->creditedArtists($track);
+    }
+
+    /** @return list<string> */
+    private function creditedArtists(array $track): array
+    {
+        $artists = [$track['artist']['name'] ?? null];
+        foreach (is_array($track['contributors'] ?? null) ? $track['contributors'] : [] as $contributor) {
+            if (in_array($contributor['role'] ?? null, ['Main', 'Featured'], true)) {
+                $artists[] = $contributor['name'] ?? null;
+            }
+        }
+
+        return collect($artists)->filter(fn ($name) => is_string($name) && trim($name) !== '' && mb_strlen($name) <= 255)
+            ->map(trim(...))->unique(fn (string $name) => Str::lower(Str::squish($name)))->values()->all();
     }
 
     public function readyPreview(int $id): string

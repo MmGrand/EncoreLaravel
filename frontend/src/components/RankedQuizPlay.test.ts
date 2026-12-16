@@ -35,7 +35,8 @@ const question = {
 }
 
 function button(text: string): HTMLButtonElement {
-  const found = Array.from(container.querySelectorAll('button')).find(item => item.textContent?.trim().startsWith(text))
+  const found = Array.from(container.querySelectorAll('button'))
+    .find(item => item.getAttribute('aria-label') === text || item.textContent?.trim().startsWith(text))
   if (!found) throw new Error(`Кнопка не найдена: ${text}`)
   return found
 }

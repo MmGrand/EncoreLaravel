@@ -50,8 +50,8 @@ async function select(result: Result): Promise<void> {
   selecting.value = result.id
   error.value = ''
   try {
-    const { data: track } = await api.get<TrackPreview>(`/deezer/tracks/${result.id}/preview`)
-    emit('select', { id: track.id, artist: track.artist, title: track.title }, track.playback_url)
+    const { data: { playback_url, ...track } } = await api.get<TrackPreview>(`/deezer/tracks/${result.id}/preview`)
+    emit('select', track, playback_url)
   } catch (cause) {
     const status = axios.isAxiosError(cause) ? cause.response?.status : undefined
     error.value = status === 422 ? 'У этой записи нет доступного превью или данных. Выберите другую песню.'

@@ -94,12 +94,12 @@ onBeforeUnmount(() => {
 async function remove(id: number): Promise<void> {
   if (!await requestConfirmation('Удалить квиз, все его вопросы и историю прохождений?', 'Удалить квиз')) return
   deleting.value = id
-  error.value = ''
+  actionFeedback.value = null
   try {
     await store.remove(id)
     await load()
   } catch {
-    error.value = 'Не удалось удалить квиз. Попробуйте ещё раз.'
+    actionFeedback.value = { quizId: id, error: true, message: 'Не удалось удалить квиз. Попробуйте ещё раз.' }
   } finally {
     deleting.value = null
   }
@@ -111,7 +111,6 @@ async function choosePublication(quiz: QuizSummary): Promise<void> {
 
 async function setPublication(quiz: QuizSummary, published: boolean, mode?: QuizPublicationMode): Promise<void> {
   publishing.value = quiz.id
-  error.value = ''
   actionFeedback.value = null
   try {
     const updated = mode
@@ -122,9 +121,13 @@ async function setPublication(quiz: QuizSummary, published: boolean, mode?: Quiz
     actionFeedback.value = { quizId: quiz.id, message: updated.is_published ? 'Квиз опубликован.' : 'Квиз снят с публикации.' }
     feedbackVersion.value++
   } catch (caught) {
-    error.value = isAxiosError(caught) && caught.response?.status === 422 ? caught.response.data.message : published
+    const fallback = published
       ? 'Не удалось опубликовать квиз. Попробуйте ещё раз.'
       : 'Не удалось снять квиз с публикации. Попробуйте ещё раз.'
+    const message = isAxiosError<{ message?: string }>(caught) && caught.response?.status === 422
+      ? caught.response.data?.message || 'Проверьте данные квиза.'
+      : fallback
+    actionFeedback.value = { quizId: quiz.id, message, error: true }
   } finally {
     publishing.value = null
   }
@@ -210,7 +213,11 @@ async function copyShareLink(quiz: QuizSummary): Promise<void> {
           </DisclosureDropdown>
           <p v-if="publishing === quiz.id" role="status" class="muted basis-full text-sm">Сохраняем изменения…</p>
           <template v-else-if="actionFeedback?.quizId === quiz.id">
-            <p v-if="actionFeedback.error" role="alert" class="notice notice-error basis-full">{{ actionFeedback.message }}</p>
+            <div v-if="actionFeedback.error" class="notice notice-error flex basis-full items-center justify-between gap-2">
+              <p role="alert">{{ actionFeedback.message }}</p>
+              <button type="button" class="grid size-9 shrink-0 place-items-center rounded-lg text-xl hover:bg-(--surface-input)"
+                aria-label="Закрыть уведомление" @click="actionFeedback = null">×</button>
+            </div>
             <SuccessNotice v-else :key="feedbackVersion" @dismiss="actionFeedback = null">
               {{ actionFeedback.message }}
             </SuccessNotice>

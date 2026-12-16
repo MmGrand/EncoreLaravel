@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\DailyQuizRelease;
 use App\Models\Quiz;
 use App\Models\User;
+use App\Services\DailyQuizGenerator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Carbon;
@@ -22,6 +23,7 @@ class DailyQuizTest extends TestCase
         $this->travelTo(Carbon::parse('2027-01-02T20:59:59Z'));
         $author = User::factory()->create();
         $this->actingAs($author);
+        config(['daily-quizzes.admin_id' => null]);
         $url = '/api/daily-quizzes/reservations';
         $date = ['date' => '2027-01-03'];
         $this->postJson($url, $date)->assertForbidden();
@@ -90,16 +92,18 @@ class DailyQuizTest extends TestCase
         ]);
         Http::preventStrayRequests();
         Http::fake([
-            'api.deezer.com/genre' => Http::response(['data' => [['id' => 1, 'name' => 'Тема дня'], ['id' => 2, 'name' => 'Пустой жанр']]]),
-            'api.deezer.com/chart/2/tracks*' => Http::response(['data' => []]),
-            'api.deezer.com/chart/1/tracks*' => Http::response(['data' => array_map(fn ($id) => ['id' => $id], range(1, 14))]),
+            'api.deezer.com/genre' => Http::response(['data' => [['id' => 132, 'name' => 'Pop'], ['id' => 95, 'name' => 'Barn']]]),
+            'api.deezer.com/chart/132/tracks*' => Http::response(['data' => array_map(fn ($id) => ['id' => $id], range(1, 29))]),
             'api.deezer.com/track/*' => function (Request $request) {
                 $id = (int) Str::afterLast($request->url(), '/');
 
                 return Http::response([
-                    'id' => $id, 'title' => $id === 9 ? ['invalid'] : "Песня $id",
-                    'artist' => ['name' => 'Исполнитель '.min($id, 13)],
+                    'id' => $id, 'title' => $id === 4 ? ['invalid'] : 'Песня '.($id === 10 ? 3 : $id),
+                    'artist' => ['name' => 'Исполнитель '.(match ($id) {
+                        6 => 5, 10 => 3, default => $id
+                    })],
                     'preview' => $id === 1 ? '' : "https://preview.dzcdn.net/$id.mp3",
+                    'contributors' => $id === 3 ? [['name' => 'Соисполнитель', 'role' => 'Main']] : [],
                 ]);
             },
             'preview.dzcdn.net/2.mp3' => Http::response('', 404),
@@ -108,23 +112,91 @@ class DailyQuizTest extends TestCase
 
         $this->artisan('daily-quizzes:generate')->assertSuccessful();
         $this->assertDatabaseCount('daily_quiz_releases', 3);
-        $this->getJson('/api/daily-quizzes/today')->assertJsonPath('data.automatic.title', 'Тема дня');
+        $this->getJson('/api/daily-quizzes/today')->assertJsonPath('data.automatic.title', 'Поп');
         $quiz = DailyQuizRelease::query()->where('date', '2027-01-03')->sole()->quiz;
         $this->assertSame('text', $quiz->answer_mode);
-        $this->assertCount(10, $quiz->questions->pluck('deezer_track.artist')->unique());
-        $this->assertEmpty($quiz->questions->pluck('deezer_track.id')->intersect([1, 2, 9]));
+        $this->assertCount(5, $quiz->questions->pluck('deezer_track.artist')->unique());
+        $this->assertSame([3, 5, 7, 8, 9], $quiz->questions->pluck('deezer_track.id')->all());
+        $this->assertSame(['Исполнитель 3', 'Соисполнитель'], $quiz->questions->first()->deezer_track['artists']);
         $requests = Http::recorded()->count();
         $this->artisan('daily-quizzes:generate')->assertSuccessful();
         Http::assertSentCount($requests);
         $this->assertDatabaseCount('quizzes', 3);
 
-        $future = DailyQuizRelease::query()->where('date', '2027-01-04')->sole()->quiz;
-        $future->questions()->where('position', '>=', 5)->delete();
-        $quiz->questions()->where('position', '>=', 5)->delete();
+        $futureRelease = DailyQuizRelease::query()->where('date', '2027-01-04')->sole();
+        $future = $futureRelease->quiz;
+        $this->assertSame([6, 11, 12, 13, 14], $future->questions->pluck('deezer_track.id')->all());
+        $futureRelease->update(['theme_key' => null]);
+        $future->update(['title' => 'Выпуск из старой заготовки']);
+        $nicheRelease = DailyQuizRelease::query()->where('date', '2027-01-05')->sole();
+        $nicheRelease->update(['theme_key' => 'genre:95']);
+        $quiz->questions()->where('position', '>=', 3)->delete();
         $this->artisan('daily-quizzes:generate')->assertSuccessful();
-        $this->assertSame(10, $future->questions()->count());
-        $this->assertSame(5, $quiz->questions()->count());
+        $this->assertTrue($future->refresh()->is_published);
+        $this->assertSame('Поп', $future->title);
+        $this->assertSame('genre:132', $nicheRelease->refresh()->theme_key);
+        $this->assertSame(3, $quiz->questions()->count());
         $this->assertDatabaseCount('quizzes', 3);
+    }
+
+    public function test_generator_searches_for_holiday_tracks_by_release_date_and_falls_back_when_they_run_out(): void
+    {
+        $owner = User::factory()->create();
+        $this->travelTo(Carbon::parse('2026-12-29T21:00:00Z'));
+        config(['services.deezer.enabled' => true]);
+        $songs = [
+            1 => ['Новый год', 90],
+            2 => ['С Новым Годом! Новый год', 82],
+            3 => ['Ещё один новый год', 65],
+            4 => ['Año Nuevo', 99],
+            5 => ['Feliz Año Nuevo', 87],
+            6 => ['New Year', 85],
+            7 => ['Песня без праздничной темы', 100],
+        ];
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'api.deezer.com/search*' => function (Request $request) use ($songs) {
+                parse_str(parse_url($request->url(), PHP_URL_QUERY) ?? '', $query);
+                if ($query['q'] === 'nouvel an') {
+                    return Http::response(null, 503);
+                }
+
+                $ids = match ($query['q']) {
+                    'новый год' => [3, 1, 7, 2],
+                    'año nuevo' => [5, 4],
+                    'new year' => [6],
+                    default => [],
+                };
+
+                return Http::response(['data' => array_map(fn ($id) => [
+                    'id' => $id, 'title' => $songs[$id][0], 'rank' => $songs[$id][1],
+                ], $ids)]);
+            },
+            'api.deezer.com/genre' => Http::response(['data' => []]),
+            'api.deezer.com/chart/0/tracks*' => Http::response(['data' => array_map(fn ($id) => ['id' => $id], [1, 8, 9, 10, 11, 12])]),
+            'api.deezer.com/track/*' => function (Request $request) use ($songs) {
+                $id = (int) Str::afterLast($request->url(), '/');
+
+                return Http::response([
+                    'id' => $id, 'title' => $songs[$id][0] ?? "Песня $id", 'artist' => ['name' => "Исполнитель $id"],
+                    'preview' => "https://preview.dzcdn.net/$id.mp3",
+                ]);
+            },
+            'preview.dzcdn.net/*' => Http::response(),
+        ]);
+
+        $generator = app(DailyQuizGenerator::class);
+        $generator->generate('2026-12-31', $owner);
+        $holiday = DailyQuizRelease::query()->where('date', '2026-12-31')->sole()->quiz;
+        $this->assertSame('Новогодние песни', $holiday->title);
+        $this->assertSame([4, 1, 5, 6, 2], $holiday->questions->pluck('deezer_track.id')->all());
+
+        $generator->generate('2027-01-01', $owner);
+        $fallback = DailyQuizRelease::query()->where('date', '2027-01-01')->sole()->quiz;
+        $this->assertSame('Популярное сейчас', $fallback->title);
+        $this->assertSame([8, 9, 10, 11, 12], $fallback->questions->pluck('deezer_track.id')->all());
+        $this->assertDatabaseCount('quizzes', 2);
     }
 
     public function test_generator_reports_an_unavailable_slot_without_writing_a_partial_quiz(): void

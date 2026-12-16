@@ -35,6 +35,7 @@ export interface DeezerTrack {
   id: number
   title: string
   artist: string
+  artists?: string[]
 }
 
 export interface QuizQuestion {

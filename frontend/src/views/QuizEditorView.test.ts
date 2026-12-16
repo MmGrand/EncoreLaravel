@@ -148,7 +148,7 @@ describe('quiz editor', () => {
     await chooseAnswerMode('Ввод исполнителя')
     button('Найти в Deezer').click()
     await nextTick()
-    const track = { id: 7, artist: 'Группа', title: 'Песня' }
+    const track = { id: 7, artist: 'Группа', artists: ['Группа', 'Соисполнитель'], title: 'Песня' }
     vi.mocked(api.get)
       .mockResolvedValueOnce({ data: { data: [{ ...track, title: 'Песня из поиска', cover: 'https://e-cdn.dzcdn.net/cover', duration: 185 }] } })
       .mockResolvedValueOnce({ data: { ...track, playback_url: 'https://cdn.dzcdn.net/preview' } })

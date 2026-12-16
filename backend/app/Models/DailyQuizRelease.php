@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
-#[Fillable(['date', 'slot', 'quiz_id'])]
+#[Fillable(['date', 'slot', 'quiz_id', 'theme_key'])]
 class DailyQuizRelease extends Model
 {
     public const COMMUNITY = 'community';
@@ -16,7 +16,7 @@ class DailyQuizRelease extends Model
 
     public const TIMEZONE = 'Europe/Moscow';
 
-    public const QUESTION_COUNT = 10;
+    public const AUTOMATIC_QUESTION_COUNT = 5;
 
     public static function today(): Carbon
     {

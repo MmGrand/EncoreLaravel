@@ -63,6 +63,12 @@ const activeIndex = computed(() => questions.value.findIndex((item) => item.key 
 const activeQuestion = computed(() => questions.value[activeIndex.value])
 const titleInvalid = computed(() => error.value === 'Укажите название квиза.' || error.value.startsWith('Название квиза не должно'))
 const descriptionInvalid = computed(() => error.value.startsWith('Описание квиза не должно'))
+const releaseDateFormat = new Intl.DateTimeFormat('ru', {
+  day: 'numeric', month: 'long', year: 'numeric', timeZone: 'Europe/Moscow',
+})
+const reservationDateFormat = new Intl.DateTimeFormat('ru', {
+  day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Moscow',
+})
 
 function keyFor(id?: number): string {
   return `${auth.user?.id}:quiz:${id ?? 'new'}`
@@ -469,8 +475,21 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="questionsLocked" class="notice">Рейтинговое прохождение уже началось. Можно изменить название и описание квиза.</p>
     <p v-else-if="quizId && !activeQuestion" class="muted">После начала первого рейтингового прохождения формат ответа, вопросы и аудио будут заблокированы.</p>
-    <div v-if="ready && reservedUntil" class="panel space-y-3">
-      <p v-if="reservedDate">Дата выпуска · {{ reservedDate }}. Бронь до {{ new Date(reservedUntil).toLocaleString('ru', { timeZone: 'Europe/Moscow' }) }} МСК.</p>
+    <div v-if="ready && reservedUntil" class="panel space-y-3 border-l-4 border-l-(--accent)">
+      <dl v-if="reservedDate" class="flex flex-wrap gap-x-8 gap-y-3">
+        <div>
+          <dt class="eyebrow">Дата выпуска</dt>
+          <dd class="mt-1 text-lg font-bold">
+            <time :datetime="reservedDate">{{ releaseDateFormat.format(new Date(reservedDate + 'T00:00:00+03:00')) }}</time>
+          </dd>
+        </div>
+        <div>
+          <dt class="eyebrow">Бронь до</dt>
+          <dd class="mt-1 text-lg font-bold">
+            <time :datetime="reservedUntil">{{ reservationDateFormat.format(new Date(reservedUntil)) }} МСК</time>
+          </dd>
+        </div>
+      </dl>
       <RouterLink class="text-link" :to="{ name: 'quiz-create', query: { draft: quizId } }">Выбрать другую дату</RouterLink>
       <button v-if="reservedDate" class="text-link ml-4" @click="release">Освободить дату</button>
     </div>

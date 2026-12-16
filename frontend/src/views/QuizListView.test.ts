@@ -69,7 +69,7 @@ describe('quiz publication', () => {
     setActivePinia(pinia)
     const store = useQuizStore()
     const quiz = { id: 7, title: 'Квиз', description: null, is_published: false, publication_mode: mode === 'ranked' ? mode : null }
-    vi.spyOn(store, 'loadList').mockResolvedValue({
+    const loadList = vi.spyOn(store, 'loadList').mockResolvedValue({
       data: [quiz],
       meta: { current_page: 1, last_page: 1, total: 1 },
     })
@@ -100,8 +100,24 @@ describe('quiz publication', () => {
     await vi.waitFor(() => expect(container.querySelector('.quiz-card details')).not.toBeNull())
     const actions = container.querySelector<HTMLDetailsElement>('.quiz-card details')!
     const trigger = actions.querySelector<HTMLElement>('summary')!
-    trigger.click()
-    Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
+    function publishQuiz(): void {
+      trigger.click()
+      Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
+    }
+
+    if (mode === 'guest') {
+      const message = 'Для публикации нужно ровно 10 вопросов.'
+      publish.mockRejectedValueOnce({ isAxiosError: true, response: { status: 422, data: { message } } })
+      publishQuiz()
+      await vi.waitFor(() => expect(container.querySelector('.quiz-card [role="alert"]')?.textContent).toBe(message))
+      expect(container.textContent).not.toContain('Повторить')
+      container.querySelector<HTMLButtonElement>('[aria-label="Закрыть уведомление"]')!.click()
+      await nextTick()
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(loadList).toHaveBeenCalledTimes(1)
+    }
+
+    publishQuiz()
     await vi.waitFor(() => expect(container.textContent).toContain('Квиз опубликован.'))
     vi.useFakeTimers()
     expect(publish).toHaveBeenCalledWith(7, true, mode)

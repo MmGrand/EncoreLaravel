@@ -25,7 +25,7 @@ test('shows local demo history on desktop and mobile and plays a generated melod
   const row = history.getByRole('row', { name: /Алексей Орлов/ })
   await expect(history.getByRole('columnheader', { name: 'Результат' })).toBeVisible()
   await expect(row).toHaveCSS('display', 'table-row')
-  await expect(row.getByRole('cell', { name: '3 из 3', exact: true })).toBeVisible()
+  await expect(row.getByRole('cell', { name: '3 из 10', exact: true })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(row).toHaveCSS('display', 'grid')
   await expect(row.getByRole('link', { name: '[Демо] Мелодии на слух' })).toBeVisible()
@@ -40,6 +40,16 @@ test('shows local demo history on desktop and mobile and plays a generated melod
   expect((await audioResponse).ok()).toBe(true)
   await expect.poll(() => page.evaluate(() => document.querySelector('audio')?.currentTime ?? 0)).toBeGreaterThan(0)
   await expect(page.locator('audio')).toHaveJSProperty('duration', 30)
+
+  await page.goto('/quizzes')
+  const guestQuiz = page.locator('.quiz-card').filter({ hasText: '[Демо] Угадай исполнителя' })
+  await guestQuiz.getByRole('link', { name: 'Пройти' }).click()
+  await page.getByRole('button', { name: 'Воспроизвести аудио' }).click()
+  const input = page.getByRole('textbox', { name: 'Исполнитель' })
+  await input.fill('Восходящая гамма')
+  await expect(page.getByRole('button', { name: 'Ответить' })).toBeEnabled()
+  await input.press('Enter')
+  await expect(page.getByText('Ваш ответ: Восходящая гамма')).toBeVisible()
 })
 
 test('registers, shares, plays, scores, deletes and cleans up a quiz audio object', async ({ page, browser }) => {

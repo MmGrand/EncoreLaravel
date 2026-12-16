@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\Question;
 use App\Models\Quiz;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
@@ -76,7 +77,7 @@ class QuizWriter
             $options = $input['options'] ?? [];
             $unchanged = isset($input['id']) && (int) $input['id'] === $question->id
                 && $input['text'] === $question->text && ($input['audio_path'] ?? null) === $question->audio_path
-                && ($input['deezer_track'] ?? null) == $question->deezer_track
+                && $this->trackWithSavedArtists($input['deezer_track'] ?? null, $question) == $question->deezer_track
                 && $this->textAnswer($input) === $this->textAnswer(['text_answer' => $question->text_answer])
                 && count($options) === $question->options->count();
             foreach ($question->options as $optionIndex => $option) {
@@ -130,6 +131,16 @@ class QuizWriter
         ];
     }
 
+    private function trackWithSavedArtists(?array $track, ?Question $question): ?array
+    {
+        $saved = $question?->deezer_track;
+        if ($track !== null && isset($saved['artists']) && (int) $track['id'] === (int) $saved['id']) {
+            $track['artists'] ??= $saved['artists'];
+        }
+
+        return $track;
+    }
+
     private function sync(Quiz $quiz, array $questions, array $reservations, int $userId): void
     {
         $existing = $quiz->questions()->with('options')->get()->keyBy('id');
@@ -153,7 +164,7 @@ class QuizWriter
         $keepQuestions = [];
         foreach ($questions as $i => $item) {
             $question = isset($item['id']) ? $existing->get($item['id']) : null;
-            $track = $item['deezer_track'] ?? null;
+            $track = $this->trackWithSavedArtists($item['deezer_track'] ?? null, $question);
             if ($track !== null) {
                 abort_unless(config('services.deezer.enabled'), 422, 'Интеграция Deezer отключена.');
                 if (isset($item['audio_path']) && $item['audio_path'] !== $question?->audio_path) {

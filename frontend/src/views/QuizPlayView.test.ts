@@ -61,7 +61,8 @@ const quiz = {
 }
 
 function button(text: string): HTMLButtonElement {
-  const found = Array.from(container.querySelectorAll('button')).find((item) => item.textContent?.trim().startsWith(text))
+  const found = Array.from(container.querySelectorAll('button'))
+    .find((item) => item.getAttribute('aria-label') === text || item.textContent?.trim().startsWith(text))
   if (!found) throw new Error(`Кнопка не найдена: ${text}`)
   return found
 }
@@ -167,7 +168,7 @@ describe('quiz player', () => {
     input.value = ' Депеш Мод '
     input.dispatchEvent(new Event('input', { bubbles: true }))
     await nextTick()
-    input.form!.requestSubmit(button('Ответить'))
+    input.form!.requestSubmit()
     await vi.waitFor(() => expect(container.textContent).toContain('Исполнитель: Depeche Mode'))
     expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { answer_text: 'Депеш Мод' })
     expect(container.textContent).toContain('Верно!')

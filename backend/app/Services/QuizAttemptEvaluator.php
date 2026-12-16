@@ -71,11 +71,18 @@ class QuizAttemptEvaluator
     {
         $answer = $question->text_answer;
         if ($answer !== null) {
+            $providerArtist = $question->deezer_track['artist'] ?? null;
+            $usesProviderArtist = $providerArtist !== null
+                && $this->normalizeArtist($answer['artist']) === $this->normalizeArtist($providerArtist);
+            $creditedArtists = $usesProviderArtist ? ($question->deezer_track['artists'] ?? []) : [];
+            $excluded = array_map($this->normalizeArtist(...), $answer['excluded'] ?? []);
+            $creditedArtists = array_filter($creditedArtists, fn (string $name) => ! in_array($this->normalizeArtist($name), $excluded, true));
+
             return [
                 'question_id' => $question->id,
                 'answer_text' => $value,
-                'correct_artist' => $answer['artist'],
-                'is_correct' => $value !== null && $this->matchesArtist((string) $value, $answer, $question->deezer_track['artist'] ?? null),
+                'correct_artist' => $creditedArtists === [] ? $answer['artist'] : implode(', ', $creditedArtists),
+                'is_correct' => $value !== null && $this->matchesArtist((string) $value, $answer, $usesProviderArtist, $creditedArtists, $excluded),
             ];
         }
 
@@ -117,16 +124,16 @@ class QuizAttemptEvaluator
             : ['correct_option_id' => $detail['correct_option_id']];
     }
 
-    private function matchesArtist(string $input, array $answer, ?string $providerArtist): bool
+    private function matchesArtist(string $input, array $answer, bool $usesProviderArtist, array $creditedArtists, array $excluded): bool
     {
         $input = $this->normalizeArtist($input);
-        if ($input === '' || in_array($input, array_map($this->normalizeArtist(...), $answer['excluded'] ?? []), true)) {
+        if ($input === '' || in_array($input, $excluded, true)) {
             return false;
         }
 
         $artist = $this->normalizeArtist($answer['artist']);
-        $alternatives = $answer['alternatives'] ?? [];
-        if ($providerArtist === null || $artist !== $this->normalizeArtist($providerArtist)) {
+        $alternatives = [...($answer['alternatives'] ?? []), ...$creditedArtists];
+        if (! $usesProviderArtist) {
             $alternatives = [...$alternatives, ...explode(',', $answer['artist'])];
         }
         $names = array_unique([$artist, ...array_map($this->normalizeArtist(...), $alternatives)]);
