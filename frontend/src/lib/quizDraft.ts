@@ -1,10 +1,13 @@
 import { ref } from 'vue'
+import type { AudioTags } from './audioTags'
 import type { Quiz, QuizAnswerMode, QuizQuestion, QuizTextAnswer } from '../stores/quiz'
 
 export interface EditorQuestion {
   key: string
   question: QuizQuestion
   audio: Blob | null
+  sourceName?: string
+  sourceTags?: AudioTags
 }
 
 export interface QuizDraft {
@@ -44,6 +47,12 @@ function isTextAnswer(value: unknown): value is QuizTextAnswer {
     value.excluded.every((item: unknown) => typeof item === 'string')
 }
 
+function isAudioTags(value: unknown): value is AudioTags {
+  return !!value && typeof value === 'object' &&
+    (!('artist' in value) || typeof value.artist === 'string') &&
+    (!('title' in value) || typeof value.title === 'string')
+}
+
 export function useQuizDraft() {
   const title = ref('')
   const description = ref('')
@@ -78,10 +87,12 @@ export function useQuizDraft() {
       description: description.value,
       answerMode: answerMode.value,
       serverUpdatedAt: serverUpdatedAt.value,
-      questions: questions.value.map(({ key, question, audio }) => ({
+      questions: questions.value.map(({ key, question, audio, sourceName, sourceTags }) => ({
         key,
         question: JSON.parse(JSON.stringify(question)) as QuizQuestion,
         audio,
+        ...(sourceName !== undefined && { sourceName }),
+        ...(sourceTags && { sourceTags: { ...sourceTags } }),
       })),
     }
   }
@@ -135,9 +146,17 @@ export async function readDraft(key: string): Promise<QuizDraft | undefined> {
       !draft.questions.every((item: unknown) => {
         if (!item || typeof item !== 'object' || !('key' in item) || typeof item.key !== 'string' ||
             !('audio' in item) || (item.audio !== null && !(item.audio instanceof Blob)) ||
+            ('sourceName' in item && typeof item.sourceName !== 'string') ||
+            ('sourceTags' in item && !isAudioTags(item.sourceTags)) ||
             !('question' in item) || !item.question || typeof item.question !== 'object') return false
         const question = item.question
         return 'text' in question && typeof question.text === 'string' &&
+          (!('deezer_track' in question) || (!!question.deezer_track && typeof question.deezer_track === 'object' &&
+            'id' in question.deezer_track && Number.isSafeInteger(question.deezer_track.id) &&
+            'title' in question.deezer_track && typeof question.deezer_track.title === 'string' &&
+            'artist' in question.deezer_track && typeof question.deezer_track.artist === 'string' &&
+            (!('artists' in question.deezer_track) || (Array.isArray(question.deezer_track.artists) &&
+              question.deezer_track.artists.every((artist: unknown) => typeof artist === 'string'))))) &&
           'audio_path' in question && typeof question.audio_path === 'string' &&
           ('text_answer' in question ? isTextAnswer(question.text_answer) :
             !('answerMode' in draft) || draft.answerMode !== 'text') &&

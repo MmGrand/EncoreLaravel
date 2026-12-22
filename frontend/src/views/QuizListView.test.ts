@@ -2,10 +2,12 @@
 import { createApp, nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useQuizStore } from '../stores/quiz'
 import QuizAttemptsView from './QuizAttemptsView.vue'
 import QuizListView from './QuizListView.vue'
+
+afterEach(() => vi.useRealTimers())
 
 describe('quiz deletion', () => {
   it('deletes only after confirmation', async () => {
@@ -42,7 +44,7 @@ describe('quiz deletion', () => {
     expect(container.querySelector('.quiz-card-actions > a')?.textContent).toBe('Пройти')
     trigger.click()
     expect(actions.open).toBe(true)
-    expect(Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')?.getAttribute('href')).toBe('/7/leaderboard')
+    expect(Array.from(container.querySelectorAll('a')).find(link => link.textContent?.trim() === 'Турнирная таблица')).toBeUndefined()
     const deleteButton = Array.from(actions.querySelectorAll('button')).find(button => button.textContent === 'Удалить')!
     deleteButton.click()
     await nextTick()
@@ -62,16 +64,16 @@ describe('quiz deletion', () => {
 })
 
 describe('quiz publication', () => {
-  it('publishes a quiz and copies its share URL', async () => {
+  it.each(['ranked', 'guest'] as const)('publishes a %s quiz and copies the corresponding share URL', async (mode) => {
     const pinia = createPinia()
     setActivePinia(pinia)
     const store = useQuizStore()
-    const quiz = { id: 7, title: 'Квиз', description: null, is_published: false }
-    vi.spyOn(store, 'loadList').mockResolvedValue({
+    const quiz = { id: 7, title: 'Квиз', description: null, is_published: false, publication_mode: mode === 'ranked' ? mode : null }
+    const loadList = vi.spyOn(store, 'loadList').mockResolvedValue({
       data: [quiz],
       meta: { current_page: 1, last_page: 1, total: 1 },
     })
-    const publish = vi.spyOn(store, 'setPublication').mockResolvedValue({ ...quiz, is_published: true })
+    const publish = vi.spyOn(store, 'setPublication').mockResolvedValue({ ...quiz, is_published: true, publication_mode: mode })
     const writeText = vi.fn().mockResolvedValue(undefined)
     const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
@@ -81,6 +83,7 @@ describe('quiz publication', () => {
         { path: '/', name: 'home', component: { template: '<div />' } },
         { path: '/quizzes', name: 'quizzes', component: QuizListView },
         { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div />' } },
+        { path: '/quizzes/:id/guest', name: 'quiz-guest-play', component: { template: '<div />' } },
         { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
         { path: '/quizzes/:id/edit', name: 'quiz-edit', component: { template: '<div />' } },
         { path: '/quizzes/:id/leaderboard', name: 'quiz-leaderboard', component: { template: '<div />' } },
@@ -97,15 +100,52 @@ describe('quiz publication', () => {
     await vi.waitFor(() => expect(container.querySelector('.quiz-card details')).not.toBeNull())
     const actions = container.querySelector<HTMLDetailsElement>('.quiz-card details')!
     const trigger = actions.querySelector<HTMLElement>('summary')!
-    trigger.click()
-    Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
-    await vi.waitFor(() => expect(publish).toHaveBeenCalledWith(7, true))
+    function publishQuiz(): void {
+      trigger.click()
+      Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Опубликовать')!.click()
+    }
+
+    if (mode === 'guest') {
+      const message = 'Для публикации нужно ровно 10 вопросов.'
+      publish.mockRejectedValueOnce({ isAxiosError: true, response: { status: 422, data: { message } } })
+      publishQuiz()
+      await vi.waitFor(() => expect(container.querySelector('.quiz-card [role="alert"]')?.textContent).toBe(message))
+      expect(container.textContent).not.toContain('Повторить')
+      container.querySelector<HTMLButtonElement>('[aria-label="Закрыть уведомление"]')!.click()
+      await nextTick()
+      expect(container.querySelector('[role="alert"]')).toBeNull()
+      expect(loadList).toHaveBeenCalledTimes(1)
+    }
+
+    publishQuiz()
     await vi.waitFor(() => expect(container.textContent).toContain('Квиз опубликован.'))
+    vi.useFakeTimers()
+    expect(publish).toHaveBeenCalledWith(7, true, mode)
+    expect(container.textContent).toContain('Квиз опубликован.')
     expect(actions.open).toBe(false)
     trigger.click()
     Array.from(actions.querySelectorAll('button')).find((button) => button.textContent?.trim() === 'Скопировать ссылку')!.click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Ссылка скопирована.'))
-    expect(writeText).toHaveBeenCalledWith(expect.stringContaining('/quizzes/7/play'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(container.textContent).toContain('Ссылка скопирована.')
+    expect(writeText).toHaveBeenCalledWith(expect.stringContaining(mode === 'guest' ? '/quizzes/7/guest' : '/quizzes/7/play'))
+    expect(Boolean(actions.querySelector('a[href$="/leaderboard"]'))).toBe(mode === 'ranked')
+
+    function copyLink(): void {
+      trigger.click()
+      Array.from(actions.querySelectorAll('button')).find(button => button.textContent?.trim() === 'Скопировать ссылку')!.click()
+    }
+
+    await vi.advanceTimersByTimeAsync(4000)
+    copyLink()
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(container.querySelector('[role="status"]')?.textContent).toBe('Ссылка скопирована.')
+    await vi.advanceTimersByTimeAsync(1)
+    expect(container.querySelector('[role="status"]')).toBeNull()
+
+    writeText.mockRejectedValueOnce(new Error('clipboard unavailable'))
+    copyLink()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe('Не удалось скопировать ссылку.')
 
     app.unmount()
     container.remove()

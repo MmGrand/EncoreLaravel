@@ -45,7 +45,7 @@ function handleTabKeydown(event: KeyboardEvent): void {
 </script>
 
 <template>
-  <section class="panel profile-statistics" aria-labelledby="profile-statistics-title">
+  <section class="panel profile-statistics min-w-0 p-4! sm:p-5!" aria-labelledby="profile-statistics-title">
     <h2 id="profile-statistics-title" class="section-title">{{ isOwn ? 'Статистика' : 'Статистика игрока' }}</h2>
     <div v-if="isOwn" ref="tabList" class="results-tabs" role="tablist" aria-labelledby="profile-statistics-title"
       @keydown="handleTabKeydown">
@@ -82,6 +82,4 @@ function handleTabKeydown(event: KeyboardEvent): void {
   </section>
 </template>
 
-<style scoped>
-.profile-statistics { display: grid; gap: .85rem; }
-</style>
+<style scoped src="./ProfileStatistics.css"></style>

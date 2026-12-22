@@ -126,6 +126,8 @@ class QuizAttemptEvaluatorTest extends TestCase
     #[TestWith(['Florest', true])]
     #[TestWith(['Fores', true])]
     #[TestWith(['Forets', true])]
+    #[TestWith(['eyruthmics', true])]
+    #[TestWith(['exruthmics', false])]
     #[TestWith(['Farest', true])]
     #[TestWith(['Forast', false])]
     #[TestWith(['forest band', false])]
@@ -137,9 +139,95 @@ class QuizAttemptEvaluatorTest extends TestCase
         $question->text_answer = [
             'artist' => 'Ёлка—"Группа"',
             'song_title' => 'Песня',
-            'alternatives' => ['Ёлки', 'Forest', 'Forast'],
+            'alternatives' => ['Ёлки', 'Forest', 'Forast', 'Eurythmics'],
             'excluded' => ['FORAST'],
         ];
+
+        self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
+    }
+
+    #[TestWith(['Katy Perry', [], true])]
+    #[TestWith(['  Juice j  ', [], true])]
+    #[TestWith(['Katy Perry, Juice J', [], true])]
+    #[TestWith(['Katy', [], false])]
+    #[TestWith(['Juice j', ['JUICE J'], false])]
+    #[TestWith(['Katy Perry', ['Juice J'], true])]
+    public function test_text_matching_accepts_an_individual_credited_artist(string $input, array $excluded, bool $correct): void
+    {
+        $question = $this->question(11, []);
+        $question->text_answer = [
+            'artist' => 'Katy Perry, Juice J',
+            'song_title' => 'Dark Horse',
+            'alternatives' => [],
+            'excluded' => $excluded,
+        ];
+
+        self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
+    }
+
+    #[TestWith(['a-ha', 'aha', true])]
+    #[TestWith(['a-ha', 'A ‑ HA', true])]
+    #[TestWith(['a-ha', 'AHA!', true])]
+    #[TestWith(['a-ha', 'ana', false])]
+    #[TestWith(['AC/DC', 'acdc', true])]
+    #[TestWith(['AC/DC', 'AC', false])]
+    #[TestWith(['R.E.M.', 'Rem', true])]
+    #[TestWith(['Guns N’ Roses', 'guns n roses', true])]
+    #[TestWith(['The Beatles', 'TheBeatles', true])]
+    #[TestWith(['Panic! At the Disco', 'Panic at the Disco', true])]
+    #[TestWith(['Beyoncé', 'Beyonce', true])]
+    #[TestWith(['Beyoncé', "Beyonce\u{0301}", true])]
+    #[TestWith(['MØ', 'MO', true])]
+    #[TestWith(['Ёлка', 'Елка', true])]
+    #[TestWith(['Мэй', 'Мэи', false])]
+    #[TestWith(['U2', 'ｕ２', true])]
+    #[TestWith(['Maroon 5', 'Maroon 6', false])]
+    #[TestWith(['Maroon 5', 'Maroon', false])]
+    #[TestWith(['Maroon 5', 'Maron 5', true])]
+    #[TestWith(['50 Cent', '05 Cent', false])]
+    #[TestWith(['Florence + the Machine', 'Florence the Machine', false])]
+    #[TestWith(['!!!', '!!!', true])]
+    #[TestWith(['!!!', '...', false])]
+    public function test_artist_matching_ignores_formatting_but_preserves_meaningful_characters(string $artist, string $input, bool $correct): void
+    {
+        $question = $this->question(11, []);
+        $question->text_answer = ['artist' => $artist];
+
+        self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
+    }
+
+    public function test_a_formatted_exclusion_overrides_an_explicit_alias(): void
+    {
+        $question = $this->question(11, []);
+        $question->text_answer = ['artist' => 'Тест', 'alternatives' => ['a-ha'], 'excluded' => ['«A—HÁ»']];
+
+        self::assertFalse((new QuizAttemptEvaluator)->evaluateQuestion($question, 'aha')['is_correct']);
+    }
+
+    public function test_author_exclusions_and_custom_answers_override_provider_credits(): void
+    {
+        $question = $this->question(11, []);
+        $question->deezer_track = ['artist' => 'Disco Lines', 'artists' => ['Disco Lines', 'Tinashe']];
+        $evaluator = new QuizAttemptEvaluator;
+        $question->text_answer = ['artist' => 'Disco Lines', 'excluded' => ['Tinashe']];
+        self::assertFalse($evaluator->evaluateQuestion($question, 'Tinashe')['is_correct']);
+        self::assertSame('Disco Lines', $evaluator->evaluateQuestion($question, 'Disco Lines')['correct_artist']);
+
+        $question->text_answer = ['artist' => 'Кавер'];
+        self::assertFalse($evaluator->evaluateQuestion($question, 'Tinashe')['is_correct']);
+        self::assertTrue($evaluator->evaluateQuestion($question, 'Кавер')['is_correct']);
+    }
+
+    #[TestWith(['Earth, Wind & Fire', 'Earth, Wind & Fire', 'earth wind & fire', true])]
+    #[TestWith(['Earth, Wind & Fire', 'Earth, Wind & Fire', 'Earth', false])]
+    #[TestWith(['Earth, Wind & Fire', 'Earth, Wind & Fire', 'Wind & Fire', false])]
+    #[TestWith(['Katy Perry', 'Katy Perry, Juice J', 'Juice J', true])]
+    public function test_deezer_artist_name_is_compared_as_one_name_unless_the_author_changes_it(
+        string $providerArtist, string $artist, string $input, bool $correct,
+    ): void {
+        $question = $this->question(11, []);
+        $question->text_answer = ['artist' => $artist];
+        $question->deezer_track = ['artist' => $providerArtist];
 
         self::assertSame($correct, (new QuizAttemptEvaluator)->evaluateQuestion($question, $input)['is_correct']);
     }

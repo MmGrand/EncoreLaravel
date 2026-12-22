@@ -1,39 +1,10 @@
-<p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400" alt="Laravel Logo"></a></p>
+# API Encore
 
-<p align="center">
-<a href="https://github.com/laravel/framework/actions"><img src="https://github.com/laravel/framework/workflows/tests/badge.svg" alt="Build Status"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/dt/laravel/framework" alt="Total Downloads"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/v/laravel/framework" alt="Latest Stable Version"></a>
-<a href="https://packagist.org/packages/laravel/framework"><img src="https://img.shields.io/packagist/l/laravel/framework" alt="License"></a>
-</p>
+## Локальная разработка с Laravel Boost
 
-## About Laravel
+Laravel Boost используется для разработки. Запустите локальное окружение и включите в VS Code MCP-сервер `laravel-boost` из файла `.mcp.json` в корне репозитория. Сервер работает в контейнере API и использует локальное окружение приложения. Подключайте его только к локальным данным.
 
-Laravel is a web application framework with expressive, elegant syntax. We believe development must be an enjoyable and creative experience to be truly fulfilling. Laravel takes the pain out of development by easing common tasks used in many web projects, such as:
-
-- [Simple, fast routing engine](https://laravel.com/docs/routing).
-- [Powerful dependency injection container](https://laravel.com/docs/container).
-- Multiple back-ends for [session](https://laravel.com/docs/session) and [cache](https://laravel.com/docs/cache) storage.
-- Expressive, intuitive [database ORM](https://laravel.com/docs/eloquent).
-- Database agnostic [schema migrations](https://laravel.com/docs/migrations).
-- [Robust background job processing](https://laravel.com/docs/queues).
-- [Real-time event broadcasting](https://laravel.com/docs/broadcasting).
-
-Laravel is accessible, powerful, and provides tools required for large, robust applications.
-
-## Learning Laravel
-
-Laravel has the most extensive and thorough [documentation](https://laravel.com/docs) and video tutorial library of all modern web application frameworks, making it a breeze to get started with the framework.
-
-In addition, [Laracasts](https://laracasts.com) contains thousands of video tutorials on a range of topics including Laravel, modern PHP, unit testing, and JavaScript. Boost your skills by digging into our comprehensive video library.
-
-You can also watch bite-sized lessons with real-world projects on [Laravel Learn](https://laravel.com/learn), where you will be guided through building a Laravel application from scratch while learning PHP fundamentals.
-
-## Local Development with Laravel Boost
-
-Laravel Boost is a development dependency. Start the local stack and enable the `laravel-boost` MCP server from the repository's `.mcp.json` in VS Code. The MCP server runs in the API container and uses the local application environment; do not connect it to production data.
-
-After updating dependencies, refresh the local image and named vendor volume:
+После обновления зависимостей пересоберите локальный образ и обновите зависимости в томе `vendor`.
 
 ```powershell
 docker compose build api
@@ -41,29 +12,50 @@ docker compose run --rm --no-deps api composer install
 docker compose up -d api
 ```
 
-## Docker Images
+## Пилот Deezer
 
-- `Dockerfile.dev` is used by local Docker Compose. It installs development dependencies and serves the API with Artisan.
-- `Dockerfile` builds a PHP-FPM image with `composer install --no-dev`; deploy it behind a FastCGI-capable web server.
+Включите `DEEZER_ENABLED=true` в `backend/.env` и пересоздайте API-контейнер командой `docker compose up -d --force-recreate api`. После обновления страницы авторизованный автор увидит поиск Deezer в редакторе. По умолчанию интеграция выключена. Сервер обращается к публичному каталогу без ключа. Браузер воспроизводит временную ссылку напрямую с CDN Deezer. В MinIO превью не записываются.
 
-Build the production PHP-FPM image with:
+## Квизы дня
+
+Первые авторские выпуски создаёт администратор. Укажите ID его аккаунта в `DAILY_QUIZ_ADMIN_ID`. Остальные получают доступ после семи завершённых рейтинговых прохождений разных чужих авторских выпусков, включая прошлые выпуски по ссылке. Автоматические квизы, тренировки и собственные игры в прогресс не входят.
+
+В «Моих квизах» автор выбирает рейтинговый квиз, бронирует день из ближайших 30 и сохраняет вопросы. Бронь действует 24 часа или до начала выбранного дня по Москве. Истечение или снятие брони сохраняет черновик. «Запланировать» открывает готовый выпуск из семи вопросов в московскую полночь. Обычные квизы из десяти вопросов публикуются для друзей в открытом каталоге.
+
+Для автоматических выпусков включите `DEEZER_ENABLED=true` и укажите технического владельца `DAILY_QUIZ_OWNER_ID`. Автовыпуск содержит семь треков разных исполнителей с доступными превью. Генератор сверяет московскую дату выпуска с [календарём музыкальных тем](resources/data/daily-quiz-holidays.json). Для праздничного выпуска он ищет треки по ключевым фразам на разных языках и начинает с самых популярных по рейтингу Deezer. В календарь добавляют даты, названия тем и поисковые фразы.
+
+В обычный день или при нехватке праздничных превью генератор берёт популярные треки из крупных жанровых чартов, отдавая приоритет жанрам, которые дольше всего не появлялись в выпусках. Запасной вариант — общий чарт. Треки из предыдущих 90 дней и уже подготовленных соседних выпусков пропускаются. Открытые выпуски сохраняют исходные вопросы, а будущие выпуски старого формата планировщик пробует пересобрать.
+
+Сервис Compose `scheduler` ежечасно пополняет выпуски на сегодня и два следующих дня. После изменений окружения пересоздайте API и планировщик. В production запускайте `php artisan schedule:run` каждую минуту. Для первичного заполнения доступна команда `docker compose exec api php artisan daily-quizzes:generate`. Сбои записываются в журнал приложения.
+
+В текстовых вопросах с исходным ответом Deezer засчитывается каждый исполнитель записи. Для ранее сохранённых вопросов импортируйте данные о соисполнителях командой `docker compose exec api php artisan deezer:sync-artists`. Повторный запуск продолжает обработку вопросов без этих данных. Сохранённые результаты прохождений сохраняют исходную оценку.
+
+## Локальные демо-данные
+
+После запуска Docker Compose выполните команду при `APP_ENV=local`.
+
+```powershell
+docker compose exec api php artisan db:seed --class=LocalDemoSeeder
+```
+
+Сидер добавляет рейтинговый квиз с вариантами, гостевой квиз с текстовыми ответами и готовый к публикации черновик. Новые демо-квизы содержат по десять 30-секундных мелодий, которые генерируются автоматически и загружаются в MinIO. Повторный запуск сохраняет существующие квизы и добавляет «Черновик на 10 вопросов», если его ещё нет. Старые демо-аккаунты получают новые адреса, если те свободны.
+
+У всех демо-аккаунтов пароль `sefa12331`.
+
+| Аккаунт | Сценарий |
+| --- | --- |
+| `test@mail.ru` | Редактор, тренировка автора, история и статистика его квизов |
+| `test2@mail.ru` | Игрок с результатом и открытым профилем |
+| `test3@mail.ru` | Игрок с результатом и закрытым профилем |
+| `test4@mail.ru` | Первое рейтинговое прохождение |
+
+## Образы Docker
+
+- `Dockerfile.dev` используется в локальном Docker Compose. Он устанавливает зависимости для разработки и запускает API через Artisan.
+- `Dockerfile` собирает образ PHP-FPM с помощью `composer install --no-dev`. Для развёртывания используйте веб-сервер с поддержкой FastCGI.
+
+Чтобы собрать образ PHP-FPM для развёртывания, выполните команду из корня репозитория.
 
 ```powershell
 docker build -f backend\Dockerfile -t encore-api:latest backend
 ```
-
-## Contributing
-
-Thank you for considering contributing to the Laravel framework! The contribution guide can be found in the [Laravel documentation](https://laravel.com/docs/contributions).
-
-## Code of Conduct
-
-In order to ensure that the Laravel community is welcoming to all, please review and abide by the [Code of Conduct](https://laravel.com/docs/contributions#code-of-conduct).
-
-## Security Vulnerabilities
-
-If you discover a security vulnerability within Laravel, please send an e-mail to Taylor Otwell via [taylor@laravel.com](mailto:taylor@laravel.com). All security vulnerabilities will be promptly addressed.
-
-## License
-
-The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).

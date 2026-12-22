@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { onBeforeUnmount, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import WaveSurfer from 'wavesurfer.js'
-import RegionsPlugin from 'wavesurfer.js/plugins/regions'
+import RegionsPlugin, { type Region } from 'wavesurfer.js/plugins/regions'
 import ConfirmDialog from './ConfirmDialog.vue'
 import { useConfirm } from '../lib/confirm'
 import {
@@ -10,13 +10,18 @@ import {
   MAX_FRAGMENT_SIZE_BYTES,
   MAX_SOURCE_SIZE_BYTES,
   readAudioDuration,
+  SOURCE_AUDIO_ACCEPT,
   validateSourceFile,
 } from '../lib/audio'
+import { readAudioTags, type AudioTags } from '../lib/audioTags'
 import { useSoundStore } from '../stores/sound'
 import VolumeControl from './VolumeControl.vue'
 
+const props = defineProps<{ initialFile?: File }>()
 const emit = defineEmits<{
   prepared: [audio: Blob]
+  fileSelected: [name: string]
+  tagsRead: [tags: AudioTags | null]
   processing: [active: boolean]
   dirty: [active: boolean]
 }>()
@@ -29,11 +34,12 @@ const isPlaying = ref(false)
 const sound = useSoundStore()
 const startText = ref('00:00.0')
 const endText = ref('00:00.0')
+const playbackTime = ref('00:00.0')
 const rangeError = ref('')
-const { message: confirmMessage, requestConfirmation, finish: finishConfirm } = useConfirm()
+const { confirmation, requestConfirmation, finish: finishConfirm } = useConfirm()
 let wavesurfer: WaveSurfer | null = null
-let regions: ReturnType<typeof RegionsPlugin.create> | null = null
-let regionId: string | null = null
+let selection: Region | null = null
+let selectionStart = 0
 let objectUrl: string | null = null
 let audioContext: AudioContext | null = null
 let selectedBuffer: AudioBuffer | null = null
@@ -41,8 +47,7 @@ let disposed = false
 let metadataController: AbortController | null = null
 
 function cleanupPlayer(): void {
-  regionId = null
-  regions = null
+  selection = null
   if (wavesurfer) {
     wavesurfer.destroy()
     wavesurfer = null
@@ -58,6 +63,7 @@ function cleanupPlayer(): void {
   selectedBuffer = null
   isReady.value = false
   isPlaying.value = false
+  playbackTime.value = formatTime(0)
   emit('dirty', false)
 }
 
@@ -67,11 +73,16 @@ async function onFileChange(event: Event): Promise<void> {
   const file = input.files?.[0]
   if (!file) return
   input.value = ''
-  if (isReady.value && !await requestConfirmation('Неподтверждённое выделение аудио будет потеряно. Продолжить?')) return
+  if (isReady.value && !await requestConfirmation('При замене файла неподтверждённое выделение аудио будет потеряно.', 'Заменить файл')) return
+  await loadFile(file)
+}
+
+async function loadFile(file: File): Promise<void> {
   if (disposed) return
 
   errorMessage.value = ''
   cleanupPlayer()
+  emit('fileSelected', file.name)
   if (file.size > MAX_SOURCE_SIZE_BYTES) {
     errorMessage.value = 'Исходный файл больше 100 MiB.'
     return
@@ -100,6 +111,7 @@ async function onFileChange(event: Event): Promise<void> {
       return
     }
 
+    const tags = readAudioTags(file)
     objectUrl = URL.createObjectURL(file)
     audioContext = new AudioContext()
     const decoded = await file.arrayBuffer()
@@ -119,34 +131,39 @@ async function onFileChange(event: Event): Promise<void> {
       container: waveform.value!,
       waveColor: styles.getPropertyValue('--wave').trim(),
       progressColor: styles.getPropertyValue('--wave-progress').trim(),
+      cursorColor: styles.getPropertyValue('--wave-progress').trim(),
+      cursorWidth: 2,
       height: 120,
     })
     wavesurfer.setVolume(sound.volume)
     wavesurfer.on('play', () => { isPlaying.value = true })
     wavesurfer.on('pause', () => { isPlaying.value = false })
     wavesurfer.on('finish', () => { isPlaying.value = false })
-    wavesurfer.on('timeupdate', (time) => {
-      const range = getRegionRange()
-      if (wavesurfer?.isPlaying() && range && time >= range.end) {
-        wavesurfer.pause()
-      }
+    wavesurfer.on('timeupdate', updatePlaybackTime)
+    wavesurfer.on('interaction', (time) => {
+      if (!selection || !wavesurfer) return
+      const clampedTime = Math.max(selection.start, Math.min(time, selection.end))
+      if (clampedTime !== wavesurfer.getCurrentTime()) wavesurfer.setTime(clampedTime)
     })
-    regions = wavesurfer.registerPlugin(RegionsPlugin.create())
+    const regions = wavesurfer.registerPlugin(RegionsPlugin.create())
 
     await wavesurfer.load(objectUrl)
+    const sourceTags = await tags
     if (disposed) return
+    emit('tagsRead', sourceTags)
 
-    const region = regions.addRegion({
+    selection = regions.addRegion({
       start: 0,
       end: FRAGMENT_DURATION_SECONDS,
       drag: true,
       resize: false,
       color: styles.getPropertyValue('--wave-region').trim(),
     })
-    regionId = region.id
-    updateRange(region.start, region.end)
+    updateRange(selection.start, selection.end)
     regions.on('region-update', (updated) => {
-      if (updated.id === regionId) updateRange(updated.start, updated.end)
+      if (updated === selection && selectedBuffer) {
+        moveSelection(Math.min(updated.start, selectedBuffer.duration - FRAGMENT_DURATION_SECONDS))
+      }
     })
     isReady.value = true
     emit('dirty', true)
@@ -162,9 +179,29 @@ async function onFileChange(event: Event): Promise<void> {
 }
 
 function updateRange(start: number, end: number): void {
+  selectionStart = start
   startText.value = formatTime(start)
-  endText.value = formatTime(Math.min(end, selectedBuffer?.duration ?? end))
+  endText.value = formatTime(end)
   rangeError.value = ''
+}
+
+function moveSelection(start: number): void {
+  if (!selection) return
+  const end = start + FRAGMENT_DURATION_SECONDS
+  if (selection.start !== start || Math.abs(selection.end - end) > 1e-7) {
+    selection.setOptions({ start, end })
+  }
+  const moved = selection.start !== selectionStart
+  updateRange(selection.start, selection.end)
+  if (moved) wavesurfer?.setTime(selection.start)
+}
+
+function updatePlaybackTime(time: number): void {
+  playbackTime.value = formatTime(time)
+  if (!wavesurfer?.isPlaying() || !selection || time < selection.end) return
+
+  wavesurfer.pause()
+  if (time > selection.end) wavesurfer.setTime(selection.end)
 }
 
 function formatTime(seconds: number): string {
@@ -182,16 +219,18 @@ function parseTime(value: string): number | null {
 }
 
 function applyRange(): boolean {
+  if (!selection || !selectedBuffer) return false
+  if (startText.value === formatTime(selectionStart)) {
+    rangeError.value = ''
+    return true
+  }
+
   const start = parseTime(startText.value)
-  const region = regions?.getRegions().find((item) => item.id === regionId)
-  if (start === null || !selectedBuffer || start < 0 ||
-      start + FRAGMENT_DURATION_SECONDS > selectedBuffer.duration || !region) {
-    rangeError.value = 'Укажите начало в формате мм:сс.д так, чтобы 20-секундный фрагмент помещался внутри файла.'
+  if (start === null || start + FRAGMENT_DURATION_SECONDS > selectedBuffer.duration) {
+    rangeError.value = `Укажите начало в формате мм:сс.д так, чтобы ${FRAGMENT_DURATION_SECONDS}-секундный фрагмент помещался внутри файла.`
     return false
   }
-  const end = start + FRAGMENT_DURATION_SECONDS
-  region.setOptions({ start, end })
-  updateRange(start, end)
+  moveSelection(start)
   return true
 }
 
@@ -205,31 +244,39 @@ function adjustTime(delta: number): void {
   applyRange()
 }
 
-function getRegionRange(): { start: number; end: number } | null {
-  if (!regions || !regionId) return null
-  const region = regions.getRegions().find((item) => item.id === regionId)
-  return region ? { start: region.start, end: region.end } : null
-}
-
 async function togglePlayback(): Promise<void> {
-  if (wavesurfer?.isPlaying()) {
-    wavesurfer.pause()
+  const player = wavesurfer
+  if (!player || !isReady.value) return
+  if (player.isPlaying()) {
+    player.pause()
     return
   }
-  if (!applyRange()) return
-  const range = getRegionRange()
-  if (!range || !wavesurfer) return
+  if (!applyRange() || !selection) return
 
-  const currentTime = wavesurfer.getCurrentTime()
-  const start = currentTime >= range.start && currentTime < range.end
+  const currentTime = player.getCurrentTime()
+  const start = currentTime >= selection.start && currentTime < selection.end
     ? currentTime
-    : range.start
+    : selection.start
 
   try {
-    await wavesurfer.play(start, range.end)
+    await player.play(start)
   } catch {
-    errorMessage.value = 'Не удалось воспроизвести аудиофрагмент.'
+    if (player === wavesurfer) errorMessage.value = 'Не удалось воспроизвести аудиофрагмент.'
   }
+}
+
+function onPlaybackShortcut(event: KeyboardEvent): void {
+  if (event.code !== 'Space' && event.key !== ' ') return
+  if (!isReady.value || isProcessing.value || event.defaultPrevented || event.isComposing ||
+      event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+  if (document.querySelector('dialog[open], [role="dialog"][aria-modal="true"]')) return
+  const interactive = 'input, textarea, select, button, a[href], summary, label, [role="button"], [role="slider"], [role="textbox"]'
+  if (event.composedPath().some((target) =>
+    target instanceof Element && (target.matches(interactive) ||
+      (target instanceof HTMLElement && target.isContentEditable)))) return
+
+  event.preventDefault()
+  if (!event.repeat) void togglePlayback()
 }
 
 watch(() => sound.volume, (value) => wavesurfer?.setVolume(value))
@@ -237,21 +284,16 @@ watch(() => sound.volume, (value) => wavesurfer?.setVolume(value))
 function prepareFragment(): void {
   if (!selectedBuffer) return
 
-  if (!applyRange()) return
-  const range = getRegionRange()
-  if (!range) {
-    errorMessage.value = 'Сначала выделите фрагмент на дорожке.'
-    return
-  }
+  if (!applyRange() || !selection) return
 
   errorMessage.value = ''
   try {
     const sampleRate = selectedBuffer.sampleRate
-    const startFrame = Math.floor(range.start * sampleRate)
+    const startFrame = Math.floor(selection.start * sampleRate)
     const frameCount = sampleRate * FRAGMENT_DURATION_SECONDS
     const endFrame = startFrame + frameCount
     if (endFrame > selectedBuffer.length) {
-      errorMessage.value = '20-секундный фрагмент не помещается внутри файла.'
+      errorMessage.value = `${FRAGMENT_DURATION_SECONDS}-секундный фрагмент не помещается внутри файла.`
       return
     }
     const fragment = new AudioBuffer({
@@ -283,7 +325,13 @@ function prepareFragment(): void {
   }
 }
 
+onMounted(() => {
+  window.addEventListener('keydown', onPlaybackShortcut)
+  if (props.initialFile) void loadFile(props.initialFile)
+})
+
 onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onPlaybackShortcut)
   disposed = true
   metadataController?.abort()
   cleanupPlayer()
@@ -291,12 +339,12 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="panel-raised">
-    <ConfirmDialog v-if="confirmMessage" :message="confirmMessage" @resolve="finishConfirm" />
+  <section class="panel">
+    <ConfirmDialog v-if="confirmation" v-bind="confirmation" @resolve="finishConfirm" />
     <div class="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <h3 class="section-title">Аудиофрагмент</h3>
-        <p class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от 20 секунд до 5 минут.</p>
+        <h2 class="section-title">Аудиофрагмент</h2>
+        <p v-if="!isReady && !isProcessing" class="muted mt-1 text-sm">MP3, WAV, M4A/AAC, WebM или Ogg, от {{ FRAGMENT_DURATION_SECONDS }} секунд до 5 минут.</p>
       </div>
       <label class="button button-secondary cursor-pointer">
         Выбрать файл
@@ -304,16 +352,23 @@ onBeforeUnmount(() => {
           class="sr-only"
           type="file"
           :disabled="isProcessing"
-          accept=".mp3,.wav,.m4a,.aac,.webm,.ogg,audio/mpeg,audio/wav,audio/mp4,audio/webm,audio/ogg"
+          :accept="SOURCE_AUDIO_ACCEPT"
           @change="onFileChange"
         />
       </label>
     </div>
 
-    <div ref="waveform" class="waveform mt-5" />
+    <div v-if="isProcessing" role="status" class="muted mt-4 text-sm">Загрузка аудио…</div>
+    <div v-show="isProcessing || isReady" class="mt-5 space-y-2">
+      <div v-if="isReady" class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-sm">
+        <p class="muted">Позиция <span class="ml-1 font-semibold tabular-nums text-(--text)">{{ playbackTime }}</span></p>
+        <p class="muted">Длительность <strong class="ml-1 text-(--text)">{{ FRAGMENT_DURATION_SECONDS }} сек.</strong></p>
+      </div>
+      <div ref="waveform" class="waveform" />
+    </div>
 
     <div v-if="isReady" class="mt-4 space-y-4">
-      <div class="audio-range-fields">
+      <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
         <div class="audio-time-group">
           <div class="audio-time-field">
             <label><span class="audio-time-caption" aria-hidden="true">Начало</span><span class="sr-only">Начало фрагмента, минуты и секунды</span>
@@ -332,17 +387,18 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-        <p class="muted text-sm">Длительность: <strong>20 сек.</strong></p>
+        <p class="muted text-xs">Перетащите выделение, чтобы сменить фрагмент.</p>
       </div>
       <p v-if="rangeError" role="alert" class="notice notice-error">{{ rangeError }}</p>
       <div class="flex flex-wrap items-center gap-3">
-        <button type="button" class="button button-secondary icon-button" :aria-label="isPlaying ? 'Пауза' : 'Прослушать фрагмент'" @click="togglePlayback">
+        <button type="button" class="button button-secondary icon-button" :aria-label="isPlaying ? 'Пауза' : 'Прослушать фрагмент'" aria-keyshortcuts="Space" @click="togglePlayback">
           <span aria-hidden="true">{{ isPlaying ? '❚❚' : '▶' }}</span>
         </button>
         <button type="button" :disabled="isProcessing" class="button button-primary" @click="prepareFragment">
           Применить фрагмент
         </button>
         <VolumeControl />
+        <p class="muted basis-full text-xs"><kbd>Пробел</kbd> · воспроизвести или поставить на паузу</p>
       </div>
     </div>
 

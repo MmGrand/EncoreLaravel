@@ -20,7 +20,6 @@ export const router = createRouter({
       path: '/catalog',
       name: 'quiz-catalog',
       component: QuizCatalogView,
-      meta: { requiresAuth: true },
     },
     {
       path: '/my-attempts',
@@ -31,6 +30,12 @@ export const router = createRouter({
     {
       path: '/quizzes/new',
       name: 'quiz-create',
+      component: () => import('../views/QuizCreateView.vue'),
+      meta: { requiresAuth: true },
+    },
+    {
+      path: '/quizzes/new/friends',
+      name: 'quiz-friends',
       component: () => import('../views/QuizEditorView.vue'),
       meta: { requiresAuth: true },
     },
@@ -45,6 +50,12 @@ export const router = createRouter({
       name: 'quiz-play',
       component: QuizPlayView,
       meta: { requiresAuth: true },
+    },
+    {
+      path: '/quizzes/:id/guest',
+      name: 'quiz-guest-play',
+      component: QuizPlayView,
+      props: { guest: true },
     },
     {
       path: '/quizzes/:id/attempts',
@@ -97,7 +108,7 @@ router.beforeEach(async (to) => {
     try {
       await auth.loadCurrentUser()
     } catch (error) {
-      if (to.name !== 'home') throw error
+      if (to.name !== 'quiz-catalog' && to.name !== 'home' && to.name !== 'quiz-guest-play') throw error
     }
   }
 

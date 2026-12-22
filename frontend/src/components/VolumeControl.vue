@@ -117,16 +117,4 @@ onBeforeUnmount(() => {
   <p v-if="sound.storageError" role="alert" class="sound-error">{{ sound.storageError }}</p>
 </template>
 
-<style scoped>
-.volume-control { position: relative; z-index: 10; display: flex; margin-inline-start: auto; align-items: center; }
-.volume-panel { position: absolute; top: calc(100% + .5rem); right: 0; display: grid; width: 12rem; gap: .5rem; padding: .8rem; border: 1px solid var(--border); border-radius: .9rem; background: var(--surface-raised); color: var(--muted); font-size: .75rem; font-weight: 700; opacity: 0; pointer-events: none; transform: translateY(-.5rem); transition: opacity .15s, transform .15s, visibility .15s; visibility: hidden; }
-.volume-panel::after { content: ""; position: absolute; right: 0; bottom: 100%; left: 0; height: .5rem; }
-.volume-panel input { width: 100%; }
-.volume-panel input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(to right, var(--accent) var(--volume-fill), var(--border) var(--volume-fill)); }
-.volume-panel input[type="range"]::-moz-range-track { background: linear-gradient(to right, var(--accent) var(--volume-fill), var(--border) var(--volume-fill)); }
-.volume-control.is-open .volume-panel { opacity: 1; pointer-events: auto; transform: translateY(0); visibility: visible; }
-.volume-button { display: grid; width: 3rem; height: 3rem; place-items: center; padding: .7rem; border: 1px solid transparent; border-radius: 50%; background: var(--surface-raised); color: var(--text); }
-.volume-button:hover { border-color: var(--accent); color: var(--accent); }
-.volume-button svg { width: 1.25rem; height: 1.25rem; }
-.sound-error { flex-basis: 100%; color: var(--danger); font-size: .8rem; }
-</style>
+<style scoped src="./VolumeControl.css"></style>

@@ -11,6 +11,8 @@ use RuntimeException;
 
 class QuizAudio
 {
+    public const FRAGMENT_SECONDS = 30;
+
     public function reserve(): string
     {
         $key = 'quiz-audio/'.Str::uuid().'.wav';
@@ -52,7 +54,7 @@ class QuizAudio
         $data = $disk->get($destination);
         $duration = is_string($data) ? $this->duration($data) : null;
         if ($duration === null) {
-            throw ValidationException::withMessages([$field => 'Аудиофайл повреждён или его длительность не равна 20 секундам.']);
+            throw ValidationException::withMessages([$field => 'Аудиофайл повреждён или его длительность не равна '.self::FRAGMENT_SECONDS.' секундам.']);
         }
 
         $intent->update(['attached_at' => now()]);
@@ -85,7 +87,7 @@ class QuizAudio
             || $header['byte_rate'] !== $header['rate'] * $header['align']
             || $header['data'] !== $length - 44 || $header['data'] === 0
             || $header['data'] % $header['align'] !== 0
-            || $header['data'] !== $header['byte_rate'] * 20) {
+            || $header['data'] !== $header['byte_rate'] * self::FRAGMENT_SECONDS) {
             return null;
         }
 

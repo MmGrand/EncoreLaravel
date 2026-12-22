@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Support\Carbon;
 
 /**
@@ -18,6 +19,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $description Описание квиза.
  * @property string $answer_mode Формат ответа на вопросы.
  * @property bool $is_published Признак публикации квиза.
+ * @property string|null $publication_mode Режим публикации квиза.
  * @property Carbon|null $questions_locked_at Время блокировки вопросов для рейтинга.
  * @property Carbon $created_at Время создания квиза.
  * @property Carbon $updated_at Время последнего изменения квиза.
@@ -28,6 +30,10 @@ use Illuminate\Support\Carbon;
 #[Fillable(['title', 'description', 'answer_mode'])]
 class Quiz extends Model
 {
+    public const PUBLICATION_RANKED = 'ranked';
+
+    public const PUBLICATION_GUEST = 'guest';
+
     protected $attributes = ['answer_mode' => 'choice'];
 
     public function user(): BelongsTo
@@ -45,9 +51,15 @@ class Quiz extends Model
         return $this->hasMany(QuizAttempt::class);
     }
 
+    public function dailyRelease(): HasOne
+    {
+        return $this->hasOne(DailyQuizRelease::class);
+    }
+
     protected function casts(): array
     {
         return [
+            'reserved_until' => 'datetime',
             'is_published' => 'boolean',
             'questions_locked_at' => 'datetime',
         ];

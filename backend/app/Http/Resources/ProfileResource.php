@@ -23,11 +23,13 @@ class ProfileResource extends JsonResource
             'favorite_artist' => $user->favorite_artist,
             'favorite_genres' => $user->favorite_genres ?? [],
             'profile_theme' => $user->profile_theme,
+            'avatar_key' => $user->avatar_key,
             'is_profile_public' => $user->is_profile_public,
             'statistics' => $this->resource['statistics'],
             'quizzes' => $this->resource['quizzes']->map(fn (Quiz $quiz): array => [
                 'id' => $quiz->id,
                 'title' => $quiz->title,
+                'publication_mode' => $quiz->publication_mode ?? Quiz::PUBLICATION_RANKED,
             ]),
         ];
     }

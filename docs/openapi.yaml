@@ -229,7 +229,8 @@ paths:
       description: |
         Процент округляется до целого и вычисляется по суммарному числу
         правильных ответов и вопросов. При отсутствии попыток он равен null.
-        Отображаются пять последних попыток с текущими названиями квизов;
+        Учитываются прохождения других игроков. Отображаются пять последних
+        попыток с текущими названиями квизов;
         история удалённого квиза не учитывается.
       security:
         - sessionCookie: []
@@ -259,9 +260,8 @@ paths:
       tags: [Quizzes]
       operationId: listPublishedQuizzes
       summary: Получить каталог опубликованных квизов
-      description: Страница содержит не более 10 опубликованных квизов; доступна только вошедшим пользователям.
-      security:
-        - sessionCookie: []
+      description: Страница содержит не более 10 опубликованных квизов. Ежедневные выпуски доступны отдельно. Каталог доступен гостям.
+      security: []
       parameters:
         - name: search
           in: query
@@ -287,17 +287,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/QuizCollectionEnvelope'
-        '401':
-          $ref: '#/components/responses/Unauthenticated'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /api/daily-quizzes/today:
+    get:
+      tags: [Quizzes]
+      operationId: getDailyQuizzes
+      summary: Получить текущие ежедневные выпуски
+      description: Дата меняется в 00:00 по Москве. Каждый из двух слотов может быть пустым.
+      security: []
+      responses:
+        '200':
+          description: Общая для всех пара выпусков на текущую дату
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    $ref: '#/components/schemas/DailyQuizzes'
 
   /api/my/attempts:
     get:
       tags: [Quizzes]
       operationId: listMyQuizAttempts
       summary: Получить историю своих прохождений
-      description: Результаты текущего пользователя, новые первыми; по 20 записей на страницу.
+      description: Результаты текущего пользователя по квизам других авторов, новые первыми; по 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -327,6 +344,7 @@ paths:
       description: |
         Страница содержит не более 10 квизов. Название ищется как буквальная
         подстрока без учёта регистра. Порядок названий зависит от collation базы.
+        Список включает собственные черновики, даты брони и выпуски, назначенные через календарь.
       security:
         - sessionCookie: []
       parameters:
@@ -375,8 +393,8 @@ paths:
       summary: Создать квиз
       description: |
         Ключи аудио в `audio_path` должны принадлежать текущему пользователю,
-        быть загруженными и еще не использованными. В каждом вопросе должно
-        быть от 2 до 6 вариантов и ровно один правильный.
+        быть загруженными и еще не использованными. Для превью Deezer передайте deezer_track.
+        В формате choice вопрос содержит от 2 до 6 вариантов и ровно один правильный.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -399,6 +417,98 @@ paths:
         '422':
           $ref: '#/components/responses/ValidationError'
 
+  /api/daily-quizzes/calendar:
+    get:
+      operationId: dailyCalendar
+      summary: Календарь на 30 дней и допуск текущего автора
+      security: [{ sessionCookie: [] }]
+      responses:
+        '200':
+          description: Свободные, занятые и свои даты по московскому времени
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [completed, eligible, days]
+                properties:
+                  completed: { type: integer }
+                  eligible: { type: boolean }
+                  days:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        date: { type: string, format: date }
+                        status: { type: string, enum: [free, taken, scheduled, mine] }
+                        quiz_id: { type: integer, nullable: true }
+  /api/daily-quizzes/reservations:
+    post:
+      operationId: reserveDailyDate
+      summary: Создать бронь или перенести собственный черновик
+      security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date }
+                quiz_id: { type: integer, nullable: true }
+      responses:
+        '200':
+          description: Черновик и срок брони
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  quiz_id: { type: integer }
+                  expires_at: { type: string, format: date-time }
+        '403': { description: Требуется семь авторских прохождений }
+        '409': { description: Дата занята }
+        '422': { description: Дата вне календаря }
+  /api/quizzes/{id}/reservation:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    delete:
+      operationId: releaseDailyReservation
+      summary: Освободить дату с сохранением черновика
+      security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date }
+      responses:
+        '204': { description: Дата освобождена }
+        '409': { description: Выпуск уже назначен }
+  /api/quizzes/{id}/schedule:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    put:
+      operationId: scheduleDailyQuiz
+      summary: Назначить свой выпуск на забронированный день
+      security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [date]
+              properties:
+                date: { type: string, format: date }
+      responses:
+        '204': { description: Выпуск назначен }
+        '409': { description: Требуется новая бронь }
+        '422': { description: Требуется ровно семь вопросов }
+
   /api/quizzes/{id}/publication:
     parameters:
       - $ref: '#/components/parameters/QuizId'
@@ -406,7 +516,7 @@ paths:
       tags: [Quizzes]
       operationId: updateQuizPublication
       summary: Опубликовать квиз или снять его с публикации
-      description: Новые квизы приватны; публикацию может менять только владелец.
+      description: Новый квиз из десяти вопросов публикуется для друзей. Для рейтингового выпуска используйте календарь. Смена выбранного режима запрещена, в том числе после снятия квиза с публикации.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -428,6 +538,8 @@ paths:
           $ref: '#/components/responses/Unauthenticated'
         '404':
           $ref: '#/components/responses/NotFound'
+        '409':
+          description: Запрошенный режим отличается от режима первой публикации.
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -519,7 +631,7 @@ paths:
       tags: [Quizzes]
       operationId: getQuizForPlay
       summary: Получить квиз для прохождения
-      description: Владелец может проходить любой свой квиз; другим пользователям доступны только опубликованные. Если у игрока нет сохранённого результата, поле `ranked` равно `true`, а список вопросов пуст. В тренировочном режиме правильные варианты не раскрываются.
+      description: Владелец может проходить любой свой квиз; другим пользователям доступны только опубликованные. У игрока чужого рейтингового квиза поле `ranked` равно `true`, а список вопросов пуст, в том числе после завершения. Сохранённые итоги доступны через ranked-play.
       security:
         - sessionCookie: []
       responses:
@@ -554,7 +666,7 @@ paths:
       tags: [Quizzes]
       operationId: listQuizAttempts
       summary: История прохождений своего квиза
-      description: Результаты игроков, новые первыми; по 20 записей на страницу.
+      description: Результаты других игроков, новые первыми; по 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -593,19 +705,15 @@ paths:
       operationId: submitQuizAttempt
       summary: Отправить ответы на квиз
       description: |
-        Тренировочный режим доступен автору или игроку с сохранённым результатом,
-        в том числе старым результатом без времени.
+        Тренировочный режим доступен автору.
         Нужно передать ровно один ответ для каждого вопроса. `option_id: null`
-        означает пропущенный ответ. Результат вычисляется сервером; в истории
-        сохраняется только первое прохождение данного квиза текущим пользователем.
-        Последующие прохождения возвращают текущий результат с `is_saved: false`,
-        не изменяя сохранённый результат.
-        Проходить квиз могут его владелец и вошедшие пользователи, если квиз
-        опубликован. Попытка связывается с текущим пользователем. Повтор с тем же
-        `idempotency_key` для сохранённого первого прохождения и теми же ответами
-        возвращает исходный результат даже после редактирования квиза. Повтор с тем
-        же ключом и другими ответами возвращает 409. История удаляется вместе
-        с квизом; тренировочный таймер проверяется только на клиенте.
+        означает пропущенный ответ. Сервер вычисляет результат тренировки и
+        возвращает `is_saved: false`. Тренировка автора не входит в историю,
+        статистику и рейтинг. Результат другого игрока сохраняется в рейтинговом
+        режиме. Для исторических результатов игроков с ключом идемпотентности
+        повтор с тем же ключом и ответами возвращает сохранённый результат,
+        а новая попытка или другие ответы возвращают 409. Тренировочный таймер проверяется
+        только на клиенте.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -630,7 +738,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Ключ идемпотентности уже использован для других ответов
+          description: Результат рейтингового прохождения уже сохранён или ключ идемпотентности использован для других ответов
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -648,7 +756,7 @@ paths:
       tags: [Quizzes]
       operationId: revealCorrectAnswer
       summary: Проверить ответ или таймаут
-      description: Тренировочный режим доступен автору или игроку с сохранённым результатом. Передайте одно поле согласно формату квиза, `option_id` или `answer_text`. При таймауте передайте в этом поле `null`.
+      description: Тренировочный режим доступен автору. Передайте одно поле согласно формату квиза, `option_id` или `answer_text`. При таймауте передайте в этом поле `null`.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -669,11 +777,117 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          description: У игрока ещё нет сохранённого результата
+          description: Тренировочный режим доступен только автору
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /api/quizzes/{id}/guest-play:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    get:
+      tags: [Quizzes]
+      operationId: showGuestQuiz
+      summary: Получить опубликованный гостевой квиз
+      description: Аккаунт не нужен. Ответы и ключи объектов аудио отсутствуют в данных вопросов.
+      security: []
+      responses:
+        '200':
+          description: Вопросы гостевого квиза
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizPlayEnvelope'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
+  /api/quizzes/{id}/guest-play/questions/{questionId}/audio:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+      - $ref: '#/components/parameters/QuestionId'
+    get:
+      tags: [Audio]
+      operationId: getGuestQuizAudio
+      summary: Получить URL аудио вопроса гостевого квиза
+      description: URL действует одну минуту. Снятие квиза с публикации прекращает выдачу новых URL.
+      security: []
+      responses:
+        '200':
+          description: Подписанный URL аудиофрагмента
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AudioPlaybackUrl'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
+  /api/quizzes/{id}/guest-play/questions/{questionId}/answer:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+      - $ref: '#/components/parameters/QuestionId'
+    post:
+      tags: [Quizzes]
+      operationId: checkGuestQuizAnswer
+      summary: Проверить ответ на вопрос гостевого квиза
+      description: Аккаунт не нужен. Браузерный клиент сначала получает CSRF-cookie.
+      security:
+        - csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnswerQuestionRequest'
+      responses:
+        '200':
+          description: Правильный вариант или исполнитель и результат проверки
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CorrectAnswer'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
+
+  /api/quizzes/{id}/guest-play/result:
+    parameters:
+      - $ref: '#/components/parameters/QuizId'
+    post:
+      tags: [Quizzes]
+      operationId: scoreGuestQuiz
+      summary: Рассчитать результат гостевого квиза
+      description: Аккаунт не нужен. Результат не сохраняется, а поле is_saved всегда равно false. Браузерный клиент сначала получает CSRF-cookie.
+      security:
+        - csrfCookie: []
+          csrfHeader: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/QuizAttemptRequest'
+      responses:
+        '200':
+          description: Баллы и разбор ответов
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuizAttemptResult'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/GuestRateLimited'
 
   /api/quizzes/{id}/ranked-play:
     parameters:
@@ -682,7 +896,7 @@ paths:
       tags: [Quizzes]
       operationId: getRankedQuizPlay
       summary: Восстановить состояние рейтингового прохождения
-      description: В состоянии `ready` возвращается первый вопрос до запуска таймера. После ответа возвращается следующий вопрос в `next_question`. Просроченный вопрос автоматически записывается как пропуск с временем 20000 мс.
+      description: В состоянии `ready` возвращается первый вопрос до запуска таймера. После ответа возвращается следующий вопрос в `next_question`. Просроченный вопрос автоматически записывается как пропуск с длительностью вопроса. Если сохранён результат игрока, включая старый результат без сессии, возвращается `completed` с итогами.
       security:
         - sessionCookie: []
       responses:
@@ -706,8 +920,9 @@ paths:
       summary: Начать или восстановить текущий рейтинговый вопрос
       description: |
         Первая команда создаёт попытку и блокирует изменение формата и вопросов квиза.
-        Клиент отправляет команду при нажатии Play. Сервер запускает 20-секундный
-        таймер до загрузки аудио; задержка сети и загрузки входит во время.
+        Сервер запускает таймер на 30 секунд для WAV и Deezer.
+        Перед первым запуском вопроса Deezer сервер проверяет доступность ссылки на CDN.
+        При успешном старте возвращается playback_url. Загрузка в браузере входит во время.
         Повторный запрос возвращает тот же вопрос.
         Автор участвует только в тренировочном режиме. Если результат уже сохранён,
         в том числе без времени, начать новую рейтинговую попытку нельзя.
@@ -731,7 +946,11 @@ paths:
         '409':
           description: Результат уже сохранён
         '422':
-          description: В квизе нет вопросов
+          description: В квизе нет вопросов или превью недоступно
+        '429':
+          description: Превышен лимит Deezer
+        '503':
+          description: Не удалось проверить доступность превью до старта таймера
 
   /api/quizzes/{id}/ranked-play/questions/{questionId}/answer:
     parameters:
@@ -749,8 +968,9 @@ paths:
       description: |
         Первый ответ фиксируется сервером до раскрытия правильного варианта или исполнителя.
         В текстовом формате название песни появится в итогах квиза.
-        Ответ после дедлайна становится пропуском; `null` допустим только после
-        истечения времени. Повтор того же ответа возвращает сохранённое состояние.
+        `null` на начатом вопросе до дедлайна означает ручной пропуск.
+        При пропуске и по истечении времени начисляется ноль баллов и фиксируется 30 секунд суммарного времени. Среднее рейтинговое время учитывает только правильные ответы. Клиент предлагает ручной пропуск в текстовом формате.
+        Повтор того же ответа возвращает сохранённое состояние.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -773,7 +993,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Вопрос недоступен, ответ уже изменён или время ещё не истекло
+          description: Вопрос недоступен или ответ уже сохранён
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -784,7 +1004,7 @@ paths:
       tags: [Quizzes]
       operationId: listQuizLeaderboard
       summary: Турнирная таблица квиза
-      description: Правильные ответы по убыванию, затем суммарное время по возрастанию; при равенстве результатов место общее. Старые результаты без времени не включаются. По 20 записей на страницу.
+      description: Правильные ответы по убыванию, затем среднее время правильных ответов, округлённое до десятых секунды, по возрастанию. При равном счёте неизвестное время следует за известным; при равенстве результатов место общее. Учитываются результаты других игроков с записанным суммарным временем. По 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -807,6 +1027,76 @@ paths:
           $ref: '#/components/responses/NotFound'
         '422':
           $ref: '#/components/responses/ValidationError'
+
+  /api/deezer/search:
+    get:
+      tags: [Audio]
+      operationId: searchDeezer
+      summary: Найти записи для вопроса
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: q
+          in: query
+          required: true
+          schema: { type: string, minLength: 2, maxLength: 150 }
+      responses:
+        '200':
+          description: До 15 результатов с обложками и длительностью полных записей.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [data]
+                properties:
+                  data:
+                    type: array
+                    items:
+                      allOf:
+                        - $ref: '#/components/schemas/DeezerTrack'
+                        - type: object
+                          required: [cover, duration]
+                          properties:
+                            cover: { type: string, format: uri, nullable: true }
+                            duration: { type: integer, nullable: true, description: Длительность записи в секундах. }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          description: Превышен лимит запросов
+        '503':
+          description: Deezer отключён или временно недоступен
+
+  /api/deezer/tracks/{track}/preview:
+    get:
+      tags: [Audio]
+      operationId: previewDeezerTrack
+      summary: Получить данные выбранной записи и ссылку на превью
+      security:
+        - sessionCookie: []
+      parameters:
+        - name: track
+          in: path
+          required: true
+          schema: { type: integer, minimum: 1 }
+      responses:
+        '200':
+          description: Название, исполнитель и временный адрес превью
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/DeezerTrack'
+                  - $ref: '#/components/schemas/AudioPlaybackUrl'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '422':
+          description: Превью недоступно
+        '429':
+          description: Превышен лимит запросов
+        '503':
+          description: Deezer отключён или временно недоступен
 
   /api/audio/upload-url:
     post:
@@ -850,7 +1140,7 @@ paths:
       description: |
         Владелец и игрок с сохранённым результатом могут получить ссылку
         для доступного им квиза. Во время рейтинговой попытки доступно только аудио
-        текущего начатого вопроса до истечения таймера. Ссылка действует 5 минут.
+        текущего начатого вопроса до истечения таймера. Для WAV ссылка действует 5 минут. Для превью адрес и срок действия определяет Deezer.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -906,6 +1196,14 @@ components:
       schema:
         type: integer
         minimum: 1
+    QuestionId:
+      name: questionId
+      in: path
+      required: true
+      description: Идентификатор вопроса в этом квизе
+      schema:
+        type: integer
+        minimum: 1
   responses:
     Unauthenticated:
       description: Требуется действующая сессия
@@ -925,6 +1223,8 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ValidationError'
+    GuestRateLimited:
+      description: Превышен общий лимит гостевых запросов с IP-адреса (120 в минуту).
   schemas:
     User:
       type: object
@@ -940,6 +1240,9 @@ components:
           type: string
           format: email
           example: maker@example.com
+        deezer_enabled:
+          type: boolean
+          description: Отображать поиск Deezer в редакторе.
     UserEnvelope:
       type: object
       required: [data]
@@ -968,6 +1271,11 @@ components:
           type: string
           enum: [violet, mint, sunset, blue]
           default: violet
+        avatar_key:
+          type: string
+          nullable: true
+          enum: [vinyl, cassette, headphones, microphone, synth, speaker, null]
+          description: Ключ встроенного аватара. Значение null выбирает маскота Encore. Пропуск поля при обновлении сохраняет текущий выбор.
         is_profile_public:
           type: boolean
           default: false
@@ -979,7 +1287,7 @@ components:
           allOf:
             - $ref: '#/components/schemas/ProfileSettings'
             - type: object
-              required: [id, name, bio, favorite_artist, favorite_genres, profile_theme, is_profile_public, statistics, quizzes]
+              required: [id, name, bio, favorite_artist, favorite_genres, profile_theme, avatar_key, is_profile_public, statistics, quizzes]
               properties:
                 id:
                   type: integer
@@ -1004,12 +1312,15 @@ components:
                   description: Опубликованные квизы автора, сначала созданные позднее.
                   items:
                     type: object
-                    required: [id, title]
+                    required: [id, title, publication_mode]
                     properties:
                       id:
                         type: integer
                       title:
                         type: string
+                      publication_mode:
+                        type: string
+                        enum: [ranked, guest]
     RegisterRequest:
       type: object
       required: [name, email, password, password_confirmation]
@@ -1074,6 +1385,7 @@ components:
           type: string
           minLength: 1
           maxLength: 255
+          description: Отображаемое имя исполнителя или список соисполнителей через запятую. Исходное имя исполнителя Deezer считается одним именем, даже если содержит запятую.
         song_title:
           type: string
           minLength: 1
@@ -1094,6 +1406,17 @@ components:
             type: string
             minLength: 1
             maxLength: 255
+    DeezerTrack:
+      type: object
+      required: [id, title, artist]
+      properties:
+        id: { type: integer, minimum: 1 }
+        title: { type: string, maxLength: 255 }
+        artist: { type: string, maxLength: 255 }
+        artists:
+          type: array
+          description: Исполнители записи по данным Deezer. При исходном ответе Deezer засчитывается имя каждого исполнителя.
+          items: { type: string, maxLength: 255 }
     Question:
       type: object
       required: [id, text, audio_path, audio_duration_ms, position, options]
@@ -1102,8 +1425,11 @@ components:
           type: integer
         text:
           type: string
+        deezer_track:
+          $ref: '#/components/schemas/DeezerTrack'
         audio_path:
           type: string
+          description: Ключ воспроизведения Encore для WAV или превью.
         audio_duration_ms:
           type: integer
           nullable: true
@@ -1117,14 +1443,19 @@ components:
             $ref: '#/components/schemas/Option'
     PlayQuestion:
       type: object
-      required: [id, text, audio_path, audio_duration_ms, position, options]
+      required: [id, text, audio_duration_ms, position, options]
       properties:
+        audio_source:
+          type: string
+          enum: [deezer]
+          description: Для загруженного WAV поле отсутствует.
         id:
           type: integer
         text:
           type: string
         audio_path:
           type: string
+          description: Присутствует в защищённых игровых ответах API. Гостевой клиент запрашивает URL по идентификатору вопроса.
         audio_duration_ms:
           type: integer
           nullable: true
@@ -1138,9 +1469,44 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/PlayOption'
+    DailyQuizzes:
+      type: object
+      required: [date, next_release_at, community, automatic]
+      properties:
+        date:
+          type: string
+          format: date
+        next_release_at:
+          type: string
+          format: date-time
+        community:
+          type: object
+          nullable: true
+          required: [quiz_id, title, author, has_result]
+          properties:
+            quiz_id:
+              type: integer
+            title:
+              type: string
+            author:
+              type: string
+            has_result:
+              type: boolean
+        automatic:
+          type: object
+          nullable: true
+          required: [quiz_id, title, has_result]
+          properties:
+            quiz_id:
+              type: integer
+            title:
+              type: string
+              description: Название темы выпуска.
+            has_result:
+              type: boolean
     Quiz:
       type: object
-      required: [id, title, description, answer_mode, is_published, created_at, updated_at]
+      required: [id, title, description, answer_mode, is_published, publication_mode, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -1153,9 +1519,13 @@ components:
           $ref: '#/components/schemas/AnswerMode'
         is_published:
           type: boolean
+        publication_mode:
+          $ref: '#/components/schemas/QuizPublicationMode'
         questions_locked:
           type: boolean
           description: Вопросы заблокированы после начала рейтингового прохождения.
+        reserved_date: { type: string, format: date, nullable: true }
+        reserved_until: { type: string, format: date-time, nullable: true }
         creator_name:
           type: string
           description: Имя автора присутствует в каталоге опубликованных квизов.
@@ -1163,6 +1533,9 @@ components:
           type: integer
           nullable: true
           description: Идентификатор открытого профиля автора в каталоге, либо null для закрытого профиля.
+        has_result:
+          type: boolean
+          description: У текущего авторизованного игрока есть сохранённый результат; присутствует в каталоге.
         created_at:
           type: string
           format: date-time
@@ -1176,7 +1549,7 @@ components:
             $ref: '#/components/schemas/Question'
     QuizForPlay:
       type: object
-      required: [id, title, description, is_published, is_owner, ranked, questions]
+      required: [id, title, description, is_published, publication_mode, is_owner, ranked, questions]
       properties:
         id:
           type: integer
@@ -1187,15 +1560,17 @@ components:
           nullable: true
         is_published:
           type: boolean
+        publication_mode:
+          $ref: '#/components/schemas/QuizPublicationMode'
         is_owner:
           type: boolean
           description: Текущий пользователь является автором квиза и может смотреть его историю прохождений.
         ranked:
           type: boolean
-          description: У игрока нет сохранённого результата, и он должен использовать серверный рейтинговый поток.
+          description: Игрок использует серверный рейтинговый поток для прохождения или просмотра сохранённых итогов.
         questions:
           type: array
-          description: Пустой список, если у игрока нет сохранённого результата.
+          description: Пустой список для рейтингового потока.
           items:
             $ref: '#/components/schemas/PlayQuestion'
     RankedPlayState:
@@ -1211,6 +1586,10 @@ components:
         index:
           type: integer
           description: Индекс текущего или последнего отвеченного вопроса, начиная с нуля.
+        playback_url:
+          type: string
+          format: uri
+          description: Временная ссылка при запуске вопроса Deezer.
         remaining_ms:
           type: integer
           description: Оставшееся время на сервере в момент формирования ответа.
@@ -1226,6 +1605,17 @@ components:
           description: Следующий вопрос после сохранённого ответа, до запуска его таймера.
         answer:
           $ref: '#/components/schemas/RankedAnswer'
+        history:
+          type: array
+          description: Уже зафиксированные ответы в порядке вопросов. Присутствует в состояниях ready, question и answered; в completed используются result.details и result.questions.
+          items:
+            type: object
+            required: [question, answer]
+            properties:
+              question:
+                $ref: '#/components/schemas/PlayQuestion'
+              answer:
+                $ref: '#/components/schemas/RankedAnswer'
         result:
           $ref: '#/components/schemas/RankedResult'
     RankedAnswer:
@@ -1237,10 +1627,13 @@ components:
             duration_ms:
               type: integer
               minimum: 0
-              maximum: 20000
+              maximum: 30000
+            skipped:
+              type: boolean
+              description: Присутствует при ручном пропуске до окончания таймера.
     RankedResult:
       type: object
-      required: [score, total, duration_ms, details, questions, is_saved]
+      required: [score, total, duration_ms, average_duration_ms, details, questions, is_saved]
       properties:
         score:
           type: integer
@@ -1248,13 +1641,28 @@ components:
           type: integer
         duration_ms:
           type: integer
+          nullable: true
+          description: Суммарное время всех вопросов, либо null для старых результатов без времени.
+        average_duration_ms:
+          type: integer
+          nullable: true
+          multipleOf: 100
+          description: Среднее время правильных ответов в миллисекундах, округлённое до десятых секунды. Null при отсутствии верных ответов или данных о времени.
         is_saved:
           type: boolean
           enum: [true]
         details:
           type: array
+          description: Сохранённые ответы; пустой список, если данные не сохранились.
           items:
-            $ref: '#/components/schemas/RankedAnswer'
+            allOf:
+              - $ref: '#/components/schemas/QuizAttemptDetail'
+              - type: object
+                properties:
+                  duration_ms:
+                    type: integer
+                    minimum: 0
+                    maximum: 30000
         questions:
           type: array
           description: Вопросы и варианты для просмотра завершённого результата.
@@ -1268,7 +1676,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, place, user_name, profile_id, score, total, duration_ms, created_at]
+            required: [id, place, user_name, profile_id, avatar_key, is_current_user, score, total, duration_ms, average_duration_ms, created_at]
             properties:
               id:
                 type: integer
@@ -1280,12 +1688,25 @@ components:
                 type: integer
                 nullable: true
                 description: Идентификатор открытого профиля игрока, либо null для закрытого профиля.
+              avatar_key:
+                type: string
+                nullable: true
+                enum: [vinyl, cassette, headphones, microphone, synth, speaker, null]
+                description: Ключ аватара открытого профиля; null для маскота Encore или закрытого профиля.
+              is_current_user:
+                type: boolean
               score:
                 type: integer
               total:
                 type: integer
               duration_ms:
                 type: integer
+                description: Суммарное время всех вопросов в миллисекундах.
+              average_duration_ms:
+                type: integer
+                nullable: true
+                multipleOf: 100
+                description: Среднее время правильных ответов в миллисекундах, округлённое до десятых секунды. Null при отсутствии верных ответов или данных о времени.
               created_at:
                 type: string
                 format: date-time
@@ -1398,7 +1819,10 @@ components:
     QuestionInput:
       type: object
       description: В формате `choice` требуется от 2 до 6 вариантов, среди которых один правильный. В формате `text` требуется `text_answer` и допустим пустой список вариантов.
-      required: [text, audio_path]
+      required: [text]
+      anyOf:
+        - required: [audio_path]
+        - required: [deezer_track]
       oneOf:
         - required: [options]
           not:
@@ -1413,8 +1837,12 @@ components:
       properties:
         text:
           type: string
+        deezer_track:
+          $ref: '#/components/schemas/DeezerTrack'
         audio_path:
           type: string
+          nullable: true
+          description: Требуется для WAV. Для новой записи Deezer можно опустить.
           maxLength: 255
         audio_duration_ms:
           type: integer
@@ -1458,6 +1886,7 @@ components:
         questions:
           type: array
           minItems: 1
+          maxItems: 10
           items:
             $ref: '#/components/schemas/QuestionInput'
     UpdateQuizRequest:
@@ -1477,6 +1906,7 @@ components:
         questions:
           type: array
           minItems: 1
+          description: До 7 вопросов для черновика квиза дня и до 10 для обычного квиза. Для старого квиза с большим числом вопросов можно сохранить прежнее количество.
           items:
             $ref: '#/components/schemas/QuestionUpdateInput'
 
@@ -1490,17 +1920,19 @@ components:
           type: integer
           nullable: true
           minimum: 1
-          description: ID выбранного варианта или `null` при таймауте
+          description: ID выбранного варианта или `null` при пропуске
         answer_text:
           type: string
           nullable: true
           maxLength: 255
           description: |
-            Введённый исполнитель или `null` при таймауте. При сравнении
-            нормализуются регистр, пробелы, е/ё, дефисы и кавычки. Совпадение
-            с исключением отменяет зачёт. В имени или альтернативе из пяти
-            и более букв или цифр допускается одна вставка, удаление,
-            замена или перестановка соседних символов.
+            Введённый исполнитель или null при пропуске. При сравнении учитываются
+            варианты регистра, е/ё, латинские диакритические знаки и оформление
+            вроде пробелов, дефисов, точек, кавычек, апострофов и косых черт.
+            Совпадение с нормализованным исключением отменяет зачёт.
+            Для имени или альтернативы из пяти и более букв или цифр
+            допускается одна буквенная опечатка, включая перестановку двух букв.
+            Цифры и значимые символы, например + и &, должны совпадать.
     QuizAttemptRequest:
       type: object
       required: [answers]
@@ -1563,7 +1995,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, quiz_id, quiz_title, score, total, created_at]
+            required: [id, quiz_id, quiz_title, result_available, score, total, created_at]
             properties:
               id:
                 type: integer
@@ -1571,6 +2003,9 @@ components:
                 type: integer
               quiz_title:
                 type: string
+              result_available:
+                type: boolean
+                description: Можно ли открыть сохранённые итоги с учётом доступности квиза.
               score:
                 type: integer
               total:
@@ -1588,12 +2023,21 @@ components:
               type: integer
             total:
               type: integer
+    QuizPublicationMode:
+      type: string
+      nullable: true
+      enum: [ranked, guest, null]
+      description: Значение null означает, что режим ещё не выбран.
     QuizPublicationRequest:
       type: object
       required: [published]
       properties:
         published:
           type: boolean
+        publication_mode:
+          type: string
+          enum: [ranked, guest]
+          description: При первой публикации через этот маршрут применяется guest. Ранее опубликованные квизы сохраняют режим.
     CorrectAnswer:
       type: object
       oneOf:
@@ -1627,6 +2071,8 @@ components:
           nullable: true
         correct_artist:
           type: string
+        deezer_track:
+          $ref: '#/components/schemas/DeezerTrack'
         song_title:
           type: string
           description: Присутствует в текстовом формате только в итогах прохождения.

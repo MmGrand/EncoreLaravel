@@ -1,0 +1,27 @@
+{
+    "new-year": {
+        "dates": ["12-31", "01-01"],
+        "title": "Новогодние песни",
+        "keywords": ["новый год", "new year", "año nuevo", "nouvel an", "новогодняя", "новорічна"]
+    },
+    "christmas": {
+        "dates": ["12-25", "01-07"],
+        "title": "Рождественские песни",
+        "keywords": ["рождество", "christmas", "navidad", "noël", "weihnachten", "réveillon"]
+    },
+    "valentines-day": {
+        "dates": ["02-14"],
+        "title": "Песни о любви",
+        "keywords": ["любовь", "love", "amor", "amour", "люблю"]
+    },
+    "first-day-of-school": {
+        "dates": ["09-01"],
+        "title": "Песни о школе",
+        "keywords": ["школа", "школьный", "шкільна", "school days", "back to school"]
+    },
+    "halloween": {
+        "dates": ["10-31"],
+        "title": "Песни на Хэллоуин",
+        "keywords": ["хэллоуин", "halloween", "ghost", "monster", "fantasma"]
+    }
+}

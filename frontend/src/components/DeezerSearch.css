@@ -1,0 +1,7 @@
+.deezer-query {
+  padding-inline-end: 2.75rem;
+}
+
+.deezer-query::-webkit-search-cancel-button {
+  appearance: none;
+}

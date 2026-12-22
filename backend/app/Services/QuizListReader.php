@@ -14,15 +14,22 @@ class QuizListReader
      */
     public function paginate(User $user, array $data): LengthAwarePaginator
     {
-        return $this->paginateQuery(Quiz::query()->whereBelongsTo($user), $data);
+        return $this->paginateQuery(
+            Quiz::query()->whereBelongsTo($user)->where(fn ($query) => $query->whereDoesntHave('dailyRelease')->orWhereNotNull('reserved_until')),
+            $data
+        );
     }
 
     /**
      * @param  array{search?: string|null, sort?: string, page?: int|string}  $data
      */
-    public function paginatePublished(array $data): LengthAwarePaginator
+    public function paginatePublished(array $data, ?int $viewerId = null): LengthAwarePaginator
     {
-        return $this->paginateQuery(Quiz::query()->with('user:id,name,is_profile_public')->where('is_published', true), $data);
+        return $this->paginateQuery(
+            Quiz::query()->with('user:id,name,is_profile_public')->where('is_published', true)->whereDoesntHave('dailyRelease')
+                ->when($viewerId !== null, fn (Builder $query) => $query->withExists(['attempts as has_result' => fn (Builder $attempts) => $attempts->where('user_id', $viewerId)])),
+            $data
+        );
     }
 
     /**

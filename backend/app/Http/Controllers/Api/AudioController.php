@@ -8,6 +8,7 @@ use App\Http\Requests\AudioUploadUrlRequest;
 use App\Http\Resources\AudioUploadResource;
 use App\Models\AudioUploadIntent;
 use App\Models\Question;
+use App\Services\Deezer;
 use App\Services\RankedQuizPlay;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Support\Facades\Storage;
@@ -44,7 +45,7 @@ class AudioController extends Controller
         ]);
     }
 
-    public function playbackUrl(AudioPlaybackUrlRequest $request, RankedQuizPlay $play): JsonResponse
+    public function playbackUrl(AudioPlaybackUrlRequest $request, RankedQuizPlay $play, Deezer $deezer): JsonResponse
     {
         $key = $request->validated()['object_key'];
         $question = Question::query()->with('quiz')
@@ -57,7 +58,9 @@ class AudioController extends Controller
         abort_if($question === null || ! $play->canListen($request->user(), $question), 404);
 
         return response()->json([
-            'playback_url' => Storage::disk('s3_upload')->temporaryUrl($key, now()->addMinutes(5)),
+            'playback_url' => $question->deezer_track
+                ? $deezer->playback($question->deezer_track['id'])
+                : Storage::disk('s3_upload')->temporaryUrl($key, now()->addMinutes(5)),
         ]);
     }
 }

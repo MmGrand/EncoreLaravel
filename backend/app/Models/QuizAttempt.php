@@ -36,6 +36,24 @@ class QuizAttempt extends Model
         ];
     }
 
+    public function averageCorrectDurationMs(): ?int
+    {
+        if ($this->score === 0 || $this->duration_ms === null) {
+            return null;
+        }
+
+        if ($this->score === $this->total) {
+            return (int) round($this->duration_ms / ($this->score * 100)) * 100;
+        }
+
+        $correct = collect($this->result_snapshot['details'] ?? [])
+            ->filter(fn (array $detail) => ($detail['is_correct'] ?? false) && isset($detail['duration_ms']));
+
+        return $correct->count() === $this->score
+            ? (int) round($correct->sum('duration_ms') / ($this->score * 100)) * 100
+            : null;
+    }
+
     public function quiz(): BelongsTo
     {
         return $this->belongsTo(Quiz::class);

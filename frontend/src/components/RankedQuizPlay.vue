@@ -2,12 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import QuizPlayQuestion from './QuizPlayQuestion.vue'
 import QuizPlayResult from './QuizPlayResult.vue'
-import { useQuizStore, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
+import { QUESTION_TIME_MS, useQuizStore, type PlayedAnswer, type QuizPlayQuestion as PlayQuestion, type RankedPlayState } from '../stores/quiz'
 
 const props = defineProps<{ quizId: number; title: string }>()
-const emit = defineEmits<{ practice: [] }>()
 const store = useQuizStore()
-type Preview = { status: 'preview'; total: number; index: number; question: PlayQuestion }
+type Preview = { status: 'preview'; total: number; index: number; question: PlayQuestion; history: PlayedAnswer[] }
 const state = ref<RankedPlayState | Preview | null>(null)
 const loading = ref(false)
 const error = ref('')
@@ -34,16 +33,20 @@ function setState(value: RankedPlayState): void {
   if (value.status === 'completed' && state.value?.status === 'question') {
     const previous = state.value
     const answer = value.result.details.find(detail => detail.question_id === previous.question.id)
-    if (answer) {
+    if (answer?.duration_ms !== undefined) {
       completed = value
-      state.value = { status: 'answered', index: previous.index, total: previous.total, question: previous.question, answer, next_question: null }
+      const history = value.result.details.flatMap(detail => {
+        const question = value.result.questions.find(question => question.id === detail.question_id)
+        return question ? [{ question, answer: detail }] : []
+      })
+      state.value = { status: 'answered', index: previous.index, total: previous.total, question: previous.question, answer: { ...answer, duration_ms: answer.duration_ms }, next_question: null, history }
       return
     }
   }
   completed = null
   if (value.status === 'ready' && value.question !== null) {
-    remaining.value = 20000
-    state.value = { status: 'preview', total: value.total, index: 0, question: value.question }
+    remaining.value = QUESTION_TIME_MS
+    state.value = { status: 'preview', total: value.total, index: 0, question: value.question, history: value.history ?? [] }
     return
   }
   state.value = value
@@ -73,7 +76,7 @@ async function load(): Promise<void> {
   }
 }
 
-async function startPlayback(): Promise<void> {
+async function startPlayback(): Promise<void | string> {
   if (state.value?.status === 'question') return
   if (loading.value || state.value?.status !== 'preview') throw new Error('Вопрос недоступен.')
   const expected = state.value.question
@@ -87,6 +90,7 @@ async function startPlayback(): Promise<void> {
       error.value = 'Вопрос изменился или время вышло. Обновите состояние прохождения.'
       throw new Error(error.value)
     }
+    return result.playback_url
   } catch {
     if (!disposed && !error.value) error.value = 'Не удалось начать вопрос. Попробуйте ещё раз.'
     throw new Error('Не удалось начать воспроизведение.')
@@ -96,26 +100,35 @@ async function startPlayback(): Promise<void> {
 }
 
 function nextQuestion(): void {
-  if (state.value?.status !== 'answered') return
+  if (loading.value || state.value?.status !== 'answered') return
+  if (completed) {
+    setState(completed)
+    return
+  }
   if (state.value.next_question === null) {
     error.value = 'Не удалось получить следующий вопрос. Обновите состояние прохождения.'
     return
   }
-  remaining.value = 20000
+  remaining.value = QUESTION_TIME_MS
   state.value = {
     status: 'preview',
     total: state.value.total,
     index: state.value.index + 1,
     question: state.value.next_question,
+    history: state.value.history ?? [],
   }
 }
 
-async function answer(value: number | string): Promise<void> {
+async function answer(value: number | string | null): Promise<void> {
   if (loading.value || state.value?.status !== 'question') return
   loading.value = true
   error.value = ''
   try {
-    const result = await store.answerRankedQuestion(props.quizId, state.value.question.id, value)
+    const question = state.value.question
+    const payload = question.answer_mode === 'text'
+      ? { answer_text: typeof value === 'string' ? value : null }
+      : { option_id: typeof value === 'number' ? value : null }
+    const result = await store.answerRankedQuestion(props.quizId, question.id, payload)
     if (!disposed) setState(result)
   } catch {
     error.value = 'Не удалось сохранить ответ. Проверьте подключение и повторите попытку.'
@@ -146,13 +159,11 @@ onBeforeUnmount(() => {
     :selected-option-id="choiceFeedback?.chosen_option_id"
     :correct-option-id="choiceFeedback?.correct_option_id ?? null"
     :submitted-text="textFeedback?.answer_text" :text-feedback="textFeedback"
+    :skipped="state.status === 'answered' && state.answer.skipped"
+    :can-skip="state.status === 'question' && !loading && remaining > 0"
     :can-answer="state.status === 'question' && audioStarted && !loading && remaining > 0" :ranked="true"
-    :before-play="startPlayback" @started="audioStarted = true" @answer="answer">
-    <button v-if="state.status === 'answered' && completed" type="button" class="button button-primary play-next"
-      @click="setState(completed)">Посмотреть результат</button>
-    <button v-else-if="state.status === 'answered'" type="button" class="button button-primary play-next"
-      :disabled="loading" @click="nextQuestion">Следующий трек <span aria-hidden="true">→</span></button>
-  </QuizPlayQuestion>
+    :history="state.history ?? []" :continue-label="state.status === 'answered' ? (completed ? 'Посмотреть результат' : 'Следующий трек') : undefined"
+    :continuing="loading" :before-play="startPlayback" @started="audioStarted = true" @answer="answer" @continue="nextQuestion" />
   <QuizPlayResult v-else-if="state?.status === 'completed'" :quiz-id="quizId" :is-owner="false"
-    :questions="state.result.questions" :result="state.result" :ranked="true" @practice="emit('practice')" />
+    :questions="state.result.questions" :result="state.result" :ranked="true" />
 </template>

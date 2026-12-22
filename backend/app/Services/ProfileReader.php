@@ -14,10 +14,10 @@ class ProfileReader
      */
     public function get(User $user): array
     {
-        $published = $user->quizzes()->where('is_published', true);
+        $published = $user->quizzes()->where('is_published', true)->whereDoesntHave('dailyRelease');
         $totals = $user->attempts()
             ->whereNotNull('duration_ms')
-            ->whereHas('quiz', fn (Builder $quiz) => $quiz->where('is_published', true))
+            ->whereHas('quiz', fn (Builder $quiz) => $quiz->where('is_published', true)->where('user_id', '!=', $user->id))
             ->selectRaw('COUNT(*) AS games, COALESCE(SUM(score), 0) AS correct, COALESCE(SUM(total), 0) AS questions')
             ->toBase()
             ->first();
@@ -30,7 +30,7 @@ class ProfileReader
                 'ranked_game_count' => (int) $totals->games,
                 'correct_percentage' => $questions === 0 ? null : (int) round((int) $totals->correct * 100 / $questions),
             ],
-            'quizzes' => $published->orderByDesc('created_at')->orderByDesc('id')->limit(6)->get(['id', 'title']),
+            'quizzes' => $published->orderByDesc('created_at')->orderByDesc('id')->limit(6)->get(['id', 'title', 'publication_mode']),
         ];
     }
 }

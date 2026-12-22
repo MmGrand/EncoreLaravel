@@ -33,16 +33,32 @@ class RankedQuizPlayController extends Controller
     {
         $request->validate(['page' => ['sometimes', 'integer', 'min:1']]);
         $quiz = Quiz::query()->findOrFail($id);
-        abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
-        $ranked = DB::table('quiz_attempts')
+        abort_unless($quiz->publication_mode !== Quiz::PUBLICATION_GUEST && Gate::forUser($request->user())->allows('play', $quiz), 404);
+        $timed = DB::table('quiz_attempts')
             ->where('quiz_id', $quiz->id)
             ->whereNotNull('duration_ms')
             ->whereNotNull('user_id')
+            ->where('user_id', '!=', $quiz->user_id)
             ->select(['id', 'user_id', 'score', 'total', 'duration_ms', 'created_at'])
-            ->selectRaw('RANK() OVER (ORDER BY score DESC, duration_ms ASC) AS place');
+            ->selectRaw(<<<'SQL'
+                CASE
+                    WHEN score = 0 THEN NULL
+                    WHEN score = total THEN duration_ms::numeric
+                    ELSE (SELECT SUM((detail->>'duration_ms')::numeric)
+                        FROM json_array_elements(COALESCE(result_snapshot->'details', '[]'::json)) AS detail
+                        WHERE detail->>'is_correct' = 'true' AND detail->>'duration_ms' IS NOT NULL
+                        HAVING COUNT(*) = quiz_attempts.score)
+                END AS correct_duration_ms
+                SQL);
+        $averages = DB::query()->fromSub($timed, 'timed')
+            ->select('timed.*')
+            ->selectRaw('ROUND(correct_duration_ms / (NULLIF(score, 0) * 100::numeric)) * 100 AS average_duration_ms');
+        $ranked = DB::query()->fromSub($averages, 'averages')
+            ->select('averages.*')
+            ->selectRaw('RANK() OVER (ORDER BY score DESC, average_duration_ms ASC NULLS LAST) AS place');
         $results = DB::query()->fromSub($ranked, 'ranked')
             ->join('users', 'users.id', '=', 'ranked.user_id')
-            ->select('ranked.id', 'ranked.place', 'users.name as user_name', 'users.is_profile_public', 'users.id as profile_id', 'ranked.score', 'ranked.total', 'ranked.duration_ms', 'ranked.created_at')
+            ->select('ranked.id', 'ranked.place', 'users.name as user_name', 'users.is_profile_public', 'users.id as profile_id', 'users.avatar_key', 'ranked.score', 'ranked.total', 'ranked.duration_ms', 'ranked.average_duration_ms', 'ranked.created_at')
             ->orderBy('ranked.place')->orderBy('ranked.created_at')->orderBy('ranked.id')
             ->paginate(20);
 
@@ -52,9 +68,12 @@ class RankedQuizPlayController extends Controller
                 'place' => (int) $entry->place,
                 'user_name' => $entry->user_name,
                 'profile_id' => $entry->is_profile_public ? (int) $entry->profile_id : null,
+                'avatar_key' => $entry->is_profile_public ? $entry->avatar_key : null,
+                'is_current_user' => (int) $entry->profile_id === $request->user()->id,
                 'score' => (int) $entry->score,
                 'total' => (int) $entry->total,
                 'duration_ms' => (int) $entry->duration_ms,
+                'average_duration_ms' => $entry->average_duration_ms === null ? null : (int) $entry->average_duration_ms,
                 'created_at' => Carbon::parse($entry->created_at)->toISOString(),
             ])->all(),
             'meta' => [

@@ -34,14 +34,10 @@ class QuizController extends Controller
     {
         $quiz = Quiz::query()->findOrFail($id);
         abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
-        abort_unless($quiz->user_id === $request->user()->id || $quiz->attempts()->where('user_id', $request->user()->id)->exists(), 403, 'Сначала завершите рейтинговое прохождение.');
+        abort_unless($quiz->user_id === $request->user()->id, 403, 'Рейтинговые квизы доступны для одного прохождения.');
         $question = $quiz->questions()->with('options')->findOrFail($questionId);
-        $value = $evaluator->answerValue($quiz->answer_mode, $request->validated());
-        $detail = $evaluator->evaluateQuestion($question, $value);
 
-        return response()->json($quiz->answer_mode === 'text'
-            ? ['correct_artist' => $detail['correct_artist'], 'is_correct' => $detail['is_correct']]
-            : ['correct_option_id' => $detail['correct_option_id']]);
+        return response()->json($evaluator->feedback($quiz, $question, $request->validated()));
     }
 
     public function attempt(QuizAttemptRequest $request, int $id, QuizAttemptWriter $writer): JsonResponse
@@ -52,8 +48,9 @@ class QuizController extends Controller
     public function attempts(Request $request, int $id): JsonResponse
     {
         $quiz = $request->user()->quizzes()->findOrFail($id);
-        Gate::authorize('view', $quiz);
+        Gate::authorize('viewAttempts', $quiz);
         $attempts = $quiz->attempts()->with('user:id,name')
+            ->where(fn ($attempts) => $attempts->whereNull('user_id')->orWhere('user_id', '!=', $quiz->user_id))
             ->select(['id', 'user_id', 'score', 'total', 'created_at'])
             ->orderByDesc('created_at')->orderByDesc('id')->paginate(20);
 

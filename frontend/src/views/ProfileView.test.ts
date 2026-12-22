@@ -17,6 +17,7 @@ const profile = {
   favorite_artist: null,
   favorite_genres: [],
   profile_theme: 'violet',
+  avatar_key: null,
   is_profile_public: false,
   statistics: { published_quiz_count: 0, ranked_game_count: 0, correct_percentage: null },
   quizzes: [],
@@ -40,6 +41,7 @@ async function mount(path: string) {
       { path: '/login', name: 'login', component: emptyView },
       { path: '/catalog', name: 'quiz-catalog', component: emptyView },
       { path: '/quizzes/:id/play', name: 'quiz-play', component: emptyView },
+      { path: '/quizzes/:id/guest', name: 'quiz-guest-play', component: emptyView },
       { path: '/profile/:id', name: 'profile', component: ProfileView },
     ],
   })
@@ -51,14 +53,19 @@ async function mount(path: string) {
   return { router, auth, loadStatistics }
 }
 
-function button(text: string): HTMLButtonElement {
-  return [...container.querySelectorAll('button')].find(item => item.textContent?.trim() === text)!
+function button(text: string, root: ParentNode = container): HTMLButtonElement {
+  return [...root.querySelectorAll('button')].find(item => item.textContent?.trim() === text)!
+}
+
+function settingsDialog(): HTMLDialogElement {
+  return document.querySelector<HTMLDialogElement>('dialog')!
 }
 
 beforeEach(() => vi.resetAllMocks())
 afterEach(() => {
   app?.unmount()
   container?.remove()
+  vi.useRealTimers()
 })
 
 describe('player profile', () => {
@@ -69,6 +76,7 @@ describe('player profile', () => {
       bio: 'Коллекционирую винил',
       is_profile_public: true,
       profile_theme: 'mint',
+      avatar_key: 'vinyl',
       favorite_genres: ['rock', 'jazz', 'pop'],
     }
     vi.mocked(api.patch)
@@ -78,45 +86,129 @@ describe('player profile', () => {
     await mount('/profile/8')
     await vi.waitFor(() => expect(container.textContent).toContain('Закрытый профиль'))
     expect(api.get).toHaveBeenLastCalledWith('/profile')
-    button('Редактировать').click()
-    await vi.waitFor(() => expect(document.activeElement?.getAttribute('name')).toBe('bio'))
-    const bio = container.querySelector<HTMLTextAreaElement>('textarea')!
+    expect(container.querySelector('header img')?.getAttribute('src')).toBe('/avatars/mascot.webp')
+    button('Настройки').click()
+    await vi.waitFor(() => expect(settingsDialog()?.open).toBe(true))
+    const dialog = settingsDialog()
+    expect(document.activeElement?.id).toBe('profile-settings-title')
+    expect(button('Оформление', dialog).getAttribute('aria-pressed')).toBe('true')
+    dialog.querySelector<HTMLInputElement>('[value="mint"]')!.click()
+    dialog.querySelector<HTMLInputElement>('[value="vinyl"]')!.click()
+    await nextTick()
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('/avatars/vinyl.webp')
+    expect(dialog.querySelector('.profile-cover')?.getAttribute('data-profile-theme')).toBe('mint')
+    expect(container.querySelector('header img')?.getAttribute('src')).toBe('/avatars/mascot.webp')
+
+    button('Профиль', dialog).click()
+    await nextTick()
+    const bio = dialog.querySelector<HTMLTextAreaElement>('textarea')!
+    const counter = dialog.querySelector('#bio-limit')
+    expect(counter?.textContent?.trim()).toContain('0/280')
+    bio.value = 'я'.repeat(280)
+    bio.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(counter?.textContent?.trim()).toContain('280/280')
     bio.value = 'Коллекционирую винил'
     bio.dispatchEvent(new Event('input'))
-    container.querySelector<HTMLInputElement>('[name="is_profile_public"]')!.click()
-    container.querySelector<HTMLInputElement>('[value="mint"]')!.click()
     for (const genre of ['rock', 'jazz', 'pop']) {
-      container.querySelector<HTMLInputElement>(`[value="${genre}"]`)!.click()
+      dialog.querySelector<HTMLInputElement>(`[value="${genre}"]`)!.click()
       await nextTick()
     }
-    await vi.waitFor(() => expect(container.querySelector<HTMLInputElement>('[value="indie"]')?.disabled).toBe(true))
-
-    button('Сохранить').click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Проверьте описание.'))
-    expect(bio.value).toBe('Коллекционирую винил')
+    expect(dialog.querySelector<HTMLInputElement>('[value="indie"]')?.disabled).toBe(true)
+    button('Приватность', dialog).click()
+    await nextTick()
+    dialog.querySelector<HTMLInputElement>('[name="is_profile_public"]')!.click()
+    button('Сохранить', dialog).click()
+    await vi.waitFor(() => expect(dialog.textContent).toContain('Проверьте описание.'))
+    expect(button('Профиль', dialog).getAttribute('aria-pressed')).toBe('true')
+    expect(dialog.querySelector<HTMLTextAreaElement>('textarea')?.value).toBe('Коллекционирую винил')
     expect(container.textContent).toContain('Закрытый профиль')
 
-    button('Сохранить').click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Профиль сохранён.'))
+    vi.useFakeTimers()
+    button('Сохранить', dialog).click()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(container.textContent).toContain('Профиль сохранён.')
     expect(api.patch).toHaveBeenLastCalledWith('/profile', {
       bio: 'Коллекционирую винил',
       favorite_artist: null,
       favorite_genres: ['rock', 'jazz', 'pop'],
       profile_theme: 'mint',
+      avatar_key: 'vinyl',
       is_profile_public: true,
     })
     expect(container.textContent).toContain('Виден участникам Encore')
-    expect(container.querySelector('.profile-cover')?.getAttribute('data-theme')).toBe('mint')
-    expect(container.querySelector('form')).toBeNull()
+    expect(container.querySelector('.profile-cover')?.getAttribute('data-profile-theme')).toBe('mint')
+    expect(settingsDialog()).toBeNull()
+    expect(container.querySelector('header img')?.getAttribute('src')).toBe('/avatars/vinyl.webp')
+    await vi.advanceTimersByTimeAsync(4999)
+    expect(container.textContent).toContain('Профиль сохранён.')
+    await vi.advanceTimersByTimeAsync(1)
+    await vi.runAllTimersAsync()
+    expect(container.textContent).not.toContain('Профиль сохранён.')
+  })
+
+  it('dismisses the success notice on request and restores focus', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: profile } })
+    vi.mocked(api.patch).mockResolvedValueOnce({ data: { data: profile } })
+    await mount('/profile/8')
+    await vi.waitFor(() => expect(button('Настройки')).toBeDefined())
+    button('Настройки').click()
+    await vi.waitFor(() => expect(settingsDialog()?.open).toBe(true))
+    vi.useFakeTimers()
+    button('Сохранить', settingsDialog()).click()
+    const dismiss = '[aria-label="Закрыть уведомление"]'
+    await vi.advanceTimersByTimeAsync(0)
+    const close = container.querySelector<HTMLButtonElement>(dismiss)!
+    close.focus()
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(container.querySelector(dismiss)).toBe(close)
+    close.click()
+    await vi.runAllTimersAsync()
+    expect(container.querySelector(dismiss)).toBeNull()
+    expect(document.activeElement).toBe(button('Настройки'))
+  })
+
+  it('discards the appearance preview and restores the editor trigger on cancel', async () => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: { ...profile, avatar_key: 'cassette' } } })
+    await mount('/profile/8')
+    await vi.waitFor(() => expect(button('Указать музыкальный вкус')).toBeDefined())
+    const trigger = button('Указать музыкальный вкус')
+    trigger.click()
+    await vi.waitFor(() => expect(settingsDialog()?.open).toBe(true))
+    const dialog = settingsDialog()
+    expect(button('Профиль', dialog).getAttribute('aria-pressed')).toBe('true')
+    button('Оформление', dialog).click()
+    await nextTick()
+    dialog.querySelector<HTMLInputElement>('[value="blue"]')!.click()
+    dialog.querySelector<HTMLInputElement>('input[name="avatar_key"]')!.click()
+    await nextTick()
+    expect(dialog.querySelector('img')?.getAttribute('src')).toBe('/avatars/mascot.webp')
+    expect(dialog.querySelector('.profile-cover')?.getAttribute('data-profile-theme')).toBe('blue')
+
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    await vi.waitFor(() => expect(document.activeElement).toBe(trigger))
+    expect(settingsDialog()).toBeNull()
+    button('Настройки').click()
+    await vi.waitFor(() => expect(settingsDialog()?.open).toBe(true))
+    expect(button('Отмена', settingsDialog())).toBeUndefined()
+    settingsDialog().querySelector<HTMLButtonElement>('[aria-label="Закрыть настройки"]')!.click()
+    await vi.waitFor(() => expect(document.activeElement).toBe(button('Настройки')))
+    expect(container.querySelector('header img')?.getAttribute('src')).toBe('/avatars/cassette.webp')
+    expect(container.querySelector('header .profile-cover')?.getAttribute('data-profile-theme')).toBe('violet')
+    expect(api.patch).not.toHaveBeenCalled()
   })
 
   it('shows public and private profiles on the same route according to ownership', async () => {
     const bio = '<img src="invalid" onerror="alert(1)">'
     vi.mocked(api.get).mockResolvedValueOnce({
       data: { data: {
-        ...profile, id: 12, name: 'Гость профиля', bio, is_profile_public: true,
+        ...profile, id: 12, name: 'Гость профиля', bio, is_profile_public: true, favorite_artist: 'Daft Punk',
+        avatar_key: 'microphone',
         statistics: { published_quiz_count: 1, ranked_game_count: 2, correct_percentage: 75 },
-        quizzes: [{ id: 17, title: 'Винил' }],
+        quizzes: [
+          { id: 17, title: 'Винил', publication_mode: 'ranked' },
+          { id: 18, title: 'Кассеты', publication_mode: 'guest' },
+        ],
       } },
     }).mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
       .mockResolvedValueOnce({ data: { data: profile } })
@@ -125,13 +217,20 @@ describe('player profile', () => {
     await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Гость профиля'))
     expect(api.get).toHaveBeenLastCalledWith('/profiles/12')
     expect(container.textContent).toContain(bio)
-    expect(container.querySelector('img')).toBeNull()
-    expect(button('Редактировать')).toBeUndefined()
+    const avatar = container.querySelector('header img')!
+    expect(avatar.getAttribute('src')).toBe('/avatars/microphone.webp')
+    expect(container.querySelectorAll('img')).toHaveLength(1)
+    avatar.dispatchEvent(new Event('error'))
+    await vi.waitFor(() => expect(container.querySelector('header img')?.getAttribute('src')).toBe('/avatars/mascot.webp'))
+    expect(container.textContent).toContain('Daft Punk')
+    expect(container.textContent).not.toContain('Любимые жанры')
+    expect(button('Настройки')).toBeUndefined()
     expect(button('Выйти')).toBeUndefined()
     expect(container.querySelector('[role="tablist"]')).toBeNull()
     expect(loadStatistics).not.toHaveBeenCalled()
     expect(container.textContent).toContain('75%')
-    expect(container.querySelector('a[href="/quizzes/17/play"]')?.textContent).toBe('Винил')
+    expect(container.querySelector('a[href="/quizzes/17/play"]')?.getAttribute('aria-label')).toBe('Играть в квиз «Винил»')
+    expect(container.querySelector('a[href="/quizzes/18/guest"]')?.getAttribute('aria-label')).toBe('Играть в квиз «Кассеты»')
 
     await router.push('/profile/9')
     await vi.waitFor(() => expect(container.querySelector('[role="alert"]')?.textContent).toBe('Профиль недоступен.'))
@@ -141,7 +240,7 @@ describe('player profile', () => {
 
     await router.push('/profile/8')
     await vi.waitFor(() => expect(container.querySelector('h1')?.textContent).toBe('Ночной Диджей'))
-    expect(button('Редактировать')).toBeDefined()
+    expect(button('Настройки')).toBeDefined()
     expect(api.get).toHaveBeenLastCalledWith('/profile')
   })
 

@@ -1,107 +1,94 @@
 <script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useAuthStore } from '../stores/auth'
+import { useQuizStore, type DailyQuizzes } from '../stores/quiz'
 
 const auth = useAuthStore()
-const waveform = [12, 19, 13, 30, 48, 34, 57, 78, 46, 63, 94, 72, 100, 67, 87, 52, 70, 38, 51, 27, 16, 25, 12]
+const store = useQuizStore()
+const daily = ref<DailyQuizzes | null>(null)
+const loading = ref(false)
+const error = ref(false)
+const dateFormat = new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', timeZone: 'UTC' })
+const dateLabel = computed(() => daily.value
+  ? dateFormat.format(new Date(`${daily.value.date}T00:00:00Z`))
+  : '')
+const cards = computed(() => [
+  { label: 'От сообщества', quiz: daily.value?.community, author: daily.value?.community?.author },
+  { label: 'Случайная тема', quiz: daily.value?.automatic },
+])
+let refreshTimer: ReturnType<typeof setTimeout> | undefined
+let active = true
+
+async function load(): Promise<void> {
+  if (loading.value) return
+  clearTimeout(refreshTimer)
+  loading.value = true
+  error.value = false
+  try {
+    const response = await store.loadDaily()
+    if (!active) return
+    daily.value = response
+    const delay = Date.parse(response.next_release_at) - Date.now()
+    refreshTimer = setTimeout(load, delay > 0 ? delay + 500 : 60_000)
+  } catch {
+    if (active) {
+      daily.value = null
+      error.value = true
+    }
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(() => {
+  void load()
+  window.addEventListener('focus', load)
+})
+
+onBeforeUnmount(() => {
+  active = false
+  clearTimeout(refreshTimer)
+  window.removeEventListener('focus', load)
+})
 </script>
 
 <template>
   <section class="page-stack" aria-labelledby="home-title">
-    <div class="panel home-hero">
-      <div class="home-intro">
-        <h1 id="home-title" class="page-title home-title">Угадайте музыку <span>на слух</span></h1>
-        <p class="page-description">Узнавайте треки по коротким фрагментам или соберите свой музыкальный квиз и поделитесь им с друзьями.</p>
-        <div class="home-actions">
-          <RouterLink :to="{ name: 'quiz-catalog' }" class="button button-primary">Выбрать квиз</RouterLink>
-          <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary">Создать квиз</RouterLink>
-        </div>
-        <p v-if="!auth.user" class="muted text-sm">Для игры и создания квизов нужен аккаунт.</p>
+    <div class="page-heading">
+      <div>
+        <h1 id="home-title" class="page-title">Квизы дня</h1>
+        <p v-if="daily" class="page-description">
+          <time :datetime="daily.date">{{ dateLabel }}</time> · Новый выпуск в 00:00 по Москве
+        </p>
+        <p v-if="!auth.user" class="mt-2 text-sm">Для игры на рейтинг нужен аккаунт.</p>
       </div>
-      <div class="home-art" aria-hidden="true">
-        <div class="home-wave">
-          <span
-            v-for="(amplitude, index) in waveform"
-            :key="index"
-            :style="{ height: `${amplitude}%`, animationDelay: `${index * 26}ms` }"
-          ></span>
-        </div>
+      <div class="editor-actions">
+        <RouterLink :to="{ name: 'quiz-catalog' }" class="button button-secondary">Каталог</RouterLink>
+        <RouterLink :to="{ name: 'quiz-create' }" class="button button-secondary">Создать квиз</RouterLink>
       </div>
     </div>
+
+    <p v-if="loading && !daily" class="panel muted" role="status">Загружаем квизы дня…</p>
+    <p v-else-if="error" class="notice notice-error" role="alert">
+      Не удалось загрузить квизы дня.
+      <button type="button" class="text-link" @click="load">Повторить</button>
+    </p>
+    <ul v-else-if="daily" class="grid gap-5 md:grid-cols-[1.4fr_1fr]">
+      <li v-for="card in cards" :key="card.label" class="daily-poster flex flex-col justify-between gap-12 overflow-hidden rounded-[1.75rem] text-white" :class="card.label === 'От сообщества' ? 'community-poster' : 'genre-poster'">
+        <div>
+          <p v-if="card.quiz" class="font-bold uppercase tracking-widest">{{ card.label }}</p>
+          <h2 class="text-3xl font-black tracking-tight sm:text-5xl" :class="{ 'mt-3': card.quiz }">{{ card.quiz?.title ?? card.label }}</h2>
+          <p v-if="card.author" class="mt-2 text-sm">Автор · {{ card.author }}</p>
+          <p v-if="!card.quiz" class="mt-2 text-sm">Выпуск ещё не готов.</p>
+        </div>
+        <RouterLink v-if="!card.quiz && card.label === 'От сообщества'" class="button button-secondary self-start" :to="{ name: 'quiz-create', query: { calendar: '1' } }">Календарь выпусков</RouterLink>
+        <div v-if="card.quiz" class="quiz-card-actions">
+          <RouterLink :to="{ name: 'quiz-play', params: { id: card.quiz.quiz_id } }" class="button button-primary">{{ card.quiz.has_result ? 'Мой результат' : 'Играть' }}</RouterLink>
+          <RouterLink :to="{ name: 'quiz-leaderboard', params: { id: card.quiz.quiz_id } }" class="button button-secondary">Рейтинг</RouterLink>
+        </div>
+      </li>
+    </ul>
   </section>
 </template>
 
-<style scoped>
-.home-hero {
-  display: grid;
-  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
-  align-items: center;
-  gap: clamp(2rem, 5vw, 4rem);
-  padding: clamp(1.25rem, 5vw, 4rem);
-}
-
-.home-intro { display: grid; justify-items: start; gap: 1.25rem; }
-.home-intro :is(h1, p) { margin: 0; }
-.home-title { font-size: clamp(2.4rem, 5.3vw, 4.65rem); line-height: 1.02; }
-.home-title span { color: var(--accent); }
-.home-actions { display: flex; flex-wrap: wrap; gap: .75rem; }
-
-.home-art {
-  position: relative;
-  display: grid;
-  place-items: center;
-  isolation: isolate;
-  overflow: hidden;
-  min-height: 13rem;
-  aspect-ratio: 5 / 4;
-  border: 1px solid var(--border);
-  border-radius: calc(var(--radius) * .85);
-  background-color: #211a34;
-  background-image:
-    radial-gradient(ellipse at 70% 40%, #664596 0%, transparent 68%),
-    linear-gradient(140deg, #33234c, #191523);
-}
-
-.home-art::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background:
-    linear-gradient(#e0c9ff1a 1px, transparent 1px),
-    linear-gradient(90deg, #e0c9ff1a 1px, transparent 1px);
-  background-size: 1.5rem 1.5rem;
-  mask-image: radial-gradient(ellipse, black, transparent 85%);
-  content: '';
-}
-
-.home-wave {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 1%;
-  width: 82%;
-  height: 54%;
-  filter: drop-shadow(0 0 1rem #c4a4ff80);
-}
-
-.home-wave span {
-  width: 3%;
-  max-width: .7rem;
-  border-radius: 999px;
-  background: linear-gradient(var(--accent), #f2e7ff, #ac7cf2);
-}
-
-@keyframes home-wave-pulse {
-  0%, 100% { transform: scaleY(1); }
-  30% { transform: scaleY(.55); }
-  65% { transform: scaleY(1.17); }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .home-wave span { animation: home-wave-pulse 2s ease-in-out 2; }
-}
-
-@media (max-width: 720px) {
-  .home-hero { grid-template-columns: minmax(0, 1fr); }
-  .home-art { aspect-ratio: auto; height: clamp(10rem, 40vw, 17rem); min-height: 0; }
-}
-</style>
+<style scoped src="./HomeView.css"></style>
