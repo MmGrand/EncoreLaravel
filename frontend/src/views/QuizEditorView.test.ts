@@ -109,6 +109,7 @@ async function mount(path = '/quizzes/new'): Promise<void> {
     history: createMemoryHistory(),
     routes: [
       { path: '/quizzes/new', name: 'quiz-friends', component: QuizEditorView },
+      { path: '/quizzes/create', name: 'quiz-create', component: { template: '<div />' } },
       { path: '/quizzes/:id/edit', name: 'quiz-edit', component: QuizEditorView },
       { path: '/quizzes', name: 'quizzes', component: { template: '<div />' } },
     ],
@@ -142,6 +143,21 @@ afterEach(() => {
 })
 
 describe('quiz editor', () => {
+  it.each([6, 7, 10])('uses seven questions for a daily draft containing %i questions', async (count) => {
+    vi.mocked(api.get).mockResolvedValueOnce({ data: { data: {
+      id: 8, title: 'Квиз дня', description: null, is_published: false, updated_at: '2026-01-01',
+      reserved_date: '2027-01-03', reserved_until: '2027-01-02T21:00:00Z',
+      questions: Array.from({ length: count }, (_, index) => ({
+        id: index + 1, text: 'Вопрос', audio_path: `quiz-audio/${index}.wav`,
+        options: [{ text: 'Да', is_correct: true }, { text: 'Нет', is_correct: false }],
+      })),
+    } } })
+    await mount('/quizzes/8/edit')
+    await vi.waitFor(() => expect(container.textContent).toContain(`Вопросы: ${count} / 7`))
+    expect(button('Запланировать на 2027-01-03').disabled).toBe(count !== 7)
+    expect(container.querySelector('input[type="file"]') !== null).toBe(count < 7)
+  })
+
   it('adds a Deezer preview to a text question and restores its metadata in the draft', async () => {
     await mount()
     useAuthStore().user!.deezer_enabled = true

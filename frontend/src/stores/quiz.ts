@@ -12,6 +12,8 @@ export interface QuizOption {
 export type QuizAnswerMode = 'choice' | 'text'
 export type QuizPublicationMode = 'ranked' | 'guest'
 
+export const DAILY_QUIZ_QUESTION_COUNT = 7
+
 interface DailyQuizCard {
   quiz_id: number
   title: string

@@ -115,7 +115,7 @@ class DailyCalendarController extends Controller
                 return;
             }
             abort_unless($quiz->reserved_date && $quiz->reserved_until->isFuture(), 409, 'Бронь истекла. Выберите другую дату.');
-            abort_unless($quiz->questions()->count() === 10, 422, 'Для публикации нужно ровно 10 вопросов.');
+            abort_unless($quiz->questions()->count() === DailyQuizRelease::QUESTION_COUNT, 422, 'Для публикации нужно ровно '.DailyQuizRelease::QUESTION_COUNT.' вопросов.');
             $quiz->dailyRelease()->create(['date' => $quiz->reserved_date, 'slot' => DailyQuizRelease::COMMUNITY]);
             $quiz->forceFill(['is_published' => true, 'publication_mode' => Quiz::PUBLICATION_RANKED, 'questions_locked_at' => now()])->saveOrFail();
         });
