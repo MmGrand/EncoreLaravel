@@ -507,7 +507,7 @@ paths:
       responses:
         '204': { description: Выпуск назначен }
         '409': { description: Требуется новая бронь }
-        '422': { description: Требуется ровно десять вопросов }
+        '422': { description: Требуется ровно семь вопросов }
 
   /api/quizzes/{id}/publication:
     parameters:
@@ -1861,7 +1861,7 @@ components:
         questions:
           type: array
           minItems: 1
-          description: До 10 вопросов. Для старого квиза с большим числом вопросов можно сохранить прежнее количество.
+          description: До 7 вопросов для черновика квиза дня и до 10 для обычного квиза. Для старого квиза с большим числом вопросов можно сохранить прежнее количество.
           items:
             $ref: '#/components/schemas/QuestionUpdateInput'
 

@@ -310,7 +310,7 @@ test('plays a published guest quiz without an account or a saved attempt', async
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click()
   await page.getByRole('link', { name: 'Создать квиз' }).click()
   await page.getByRole('link', { name: /Для друзей/ }).click()
-  await addTenQuestions(page)
+  await addQuestions(page, 10)
   await page.getByLabel('Название').fill(quizTitle)
   await page.getByRole('button', { name: 'Сохранить квиз' }).click()
   await expect(page.getByText('Квиз сохранён.', { exact: true })).toBeVisible()
@@ -345,8 +345,8 @@ test('plays a published guest quiz without an account or a saved attempt', async
   }
 })
 
-async function addTenQuestions(page: Page) {
-  for (let index = 0; index < 10; index++) {
+async function addQuestions(page: Page, count: number) {
+  for (let index = 0; index < count; index++) {
     await page.locator('input[type="file"]').setInputFiles({
       name: 'e2e-tone.wav', mimeType: 'audio/wav', buffer: wavFixture(30),
     })
@@ -370,7 +370,7 @@ test('admin reserves and publishes a complete daily quiz from the calendar', asy
   await page.getByRole('button', { name: /Рейтинговый на дату/ }).click()
   await page.getByRole('button', { name: /Свободно/ }).first().click()
   await expect(page.getByText('Дата выпуска', { exact: false })).toBeVisible()
-  await addTenQuestions(page)
+  await addQuestions(page, 7)
   const title = 'Календарь ' + randomUUID()
   await page.getByLabel('Название').fill(title)
   await page.getByRole('button', { name: /Запланировать на/ }).click()

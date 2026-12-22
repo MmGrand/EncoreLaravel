@@ -15,7 +15,7 @@ import type { AudioTags } from '../lib/audioTags'
 import { useConfirm } from '../lib/confirm'
 import { deleteDraft, newQuestion, prepareQuestion, readDraft, useQuizDraft, writeDraft, type EditorQuestion, type QuizDraft } from '../lib/quizDraft'
 import { useAuthStore } from '../stores/auth'
-import { useQuizStore, type DeezerTrack, type QuizAnswerMode, type QuizQuestion } from '../stores/quiz'
+import { DAILY_QUIZ_QUESTION_COUNT, useQuizStore, type DeezerTrack, type QuizAnswerMode, type QuizQuestion } from '../stores/quiz'
 
 const route = useRoute()
 const router = useRouter()
@@ -61,6 +61,7 @@ let writeQueue: Promise<void> = Promise.resolve()
 
 const activeIndex = computed(() => questions.value.findIndex((item) => item.key === activeKey.value))
 const activeQuestion = computed(() => questions.value[activeIndex.value])
+const questionLimit = computed(() => reservedUntil.value ? DAILY_QUIZ_QUESTION_COUNT : 10)
 const titleInvalid = computed(() => error.value === 'Укажите название квиза.' || error.value.startsWith('Название квиза не должно'))
 const descriptionInvalid = computed(() => error.value.startsWith('Описание квиза не должно'))
 const releaseDateFormat = new Intl.DateTimeFormat('ru', {
@@ -188,7 +189,7 @@ function isBlankStarter(item: EditorQuestion): boolean {
 }
 
 function addDeezerQuestion(track: DeezerTrack, preview: string): void {
-  if (questions.value.length >= 10 || activeKey.value || questionsLocked.value || saving.value || processing.value) return
+  if (questions.value.length >= questionLimit.value || activeKey.value || questionsLocked.value || saving.value || processing.value) return
   const item = newQuestion(answerMode.value)
   item.question.deezer_track = track
   deezerPreviews.set(item.key, preview)
@@ -206,7 +207,7 @@ function addDeezerQuestion(track: DeezerTrack, preview: string): void {
 }
 
 function importAudio(event: Event): void {
-  if (questions.value.length >= 10 || !(event.target instanceof HTMLInputElement) || questionsLocked.value || saving.value || processing.value) return
+  if (questions.value.length >= questionLimit.value || !(event.target instanceof HTMLInputElement) || questionsLocked.value || saving.value || processing.value) return
   const file = event.target.files?.[0]
   event.target.value = ''
   if (!file) return
@@ -523,17 +524,17 @@ onBeforeUnmount(() => {
             <div class="space-y-3">
               <h2 class="section-title">Вопросы</h2>
               <div class="editor-actions">
-                <label v-if="!questionsLocked && questions.length < 10" class="button button-secondary w-full cursor-pointer sm:w-auto">
+                <label v-if="!questionsLocked && questions.length < questionLimit" class="button button-secondary w-full cursor-pointer sm:w-auto">
                   Аудиофайл с компьютера
                   <input class="sr-only" type="file"
                     :accept="SOURCE_AUDIO_ACCEPT" @change="importAudio" />
                 </label>
-                <button v-if="auth.user?.deezer_enabled && questions.length < 10 && !questionsLocked" type="button" class="button button-secondary" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen">Найти в Deezer</button>
+                <button v-if="auth.user?.deezer_enabled && questions.length < questionLimit && !questionsLocked" type="button" class="button button-secondary" :aria-expanded="searchOpen" @click="searchOpen = !searchOpen">Найти в Deezer</button>
               </div>
             </div>
-            <DeezerSearch v-if="auth.user?.deezer_enabled && questions.length < 10 && searchOpen && !questionsLocked" @select="addDeezerQuestion" />
-            <p class="muted text-sm">Вопросы: {{ questions.length }} / 10</p>
-            <p v-if="!questions.length" class="muted">Вопросов пока нет. Для публикации нужно 10.</p>
+            <DeezerSearch v-if="auth.user?.deezer_enabled && questions.length < questionLimit && searchOpen && !questionsLocked" @select="addDeezerQuestion" />
+            <p class="muted text-sm">Вопросы: {{ questions.length }} / {{ questionLimit }}</p>
+            <p v-if="!questions.length" class="muted">Вопросов пока нет. Для публикации нужно {{ questionLimit }}.</p>
             <p v-else-if="!questionsLocked && questions.length > 1" class="muted text-sm">Перетаскивайте вопросы за ручку или используйте стрелки на клавиатуре.</p>
             <draggable v-model="questions" item-key="key" handle=".question-drag-handle" :animation="150"
               :disabled="saving || processing || questionsLocked" class="space-y-3" @end="questionListMessage = 'Порядок вопросов изменён.'">
@@ -562,7 +563,7 @@ onBeforeUnmount(() => {
             <p class="sr-only" role="status">{{ questionListMessage }}</p>
           </div>
           <div class="editor-actions">
-            <button v-if="reservedDate" type="button" class="button button-primary" :disabled="questions.length !== 10 || scheduling" @click="schedule">Запланировать на {{ reservedDate }}</button>
+            <button v-if="reservedDate" type="button" class="button button-primary" :disabled="questions.length !== questionLimit || scheduling" @click="schedule">Запланировать на {{ reservedDate }}</button>
             <button type="submit" class="button button-primary">{{ saving ? 'Сохранение…' : 'Сохранить квиз' }}</button>
           </div>
         </template>

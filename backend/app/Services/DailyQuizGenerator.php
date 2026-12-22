@@ -45,7 +45,7 @@ class DailyQuizGenerator
         $usedTracks = $this->usedTracks($day);
         foreach ($this->themes($day) as $themeKey => [$title, $trackIds]) {
             $questions = $this->questions($trackIds, $usedTracks);
-            if (count($questions) < DailyQuizRelease::AUTOMATIC_QUESTION_COUNT) {
+            if (count($questions) < DailyQuizRelease::QUESTION_COUNT) {
                 continue;
             }
 
@@ -91,7 +91,7 @@ class DailyQuizGenerator
             return;
         }
 
-        throw new DomainException('Ни в одной теме нет '.DailyQuizRelease::AUTOMATIC_QUESTION_COUNT.' доступных превью разных исполнителей.');
+        throw new DomainException('Ни в одной теме нет '.DailyQuizRelease::QUESTION_COUNT.' доступных превью разных исполнителей.');
     }
 
     /** @return iterable<string, array{string, list<int>}> */
@@ -198,7 +198,7 @@ class DailyQuizGenerator
                 'deezer_track' => ['id' => $track['id'], 'artist' => $artist, 'artists' => $track['artists'], 'title' => $title],
                 'text_answer' => ['artist' => $artist, 'song_title' => $title],
             ];
-            if (count($questions) === DailyQuizRelease::AUTOMATIC_QUESTION_COUNT) {
+            if (count($questions) === DailyQuizRelease::QUESTION_COUNT) {
                 break;
             }
         }
@@ -213,7 +213,7 @@ class DailyQuizGenerator
         return ! $release->isOpen()
             && ($theme === null
                 || (str_starts_with($theme, 'genre:') && ! isset(self::POPULAR_GENRES[(int) Str::after($theme, ':')]))
-                || $quiz->questions()->count() !== DailyQuizRelease::AUTOMATIC_QUESTION_COUNT);
+                || $quiz->questions()->count() !== DailyQuizRelease::QUESTION_COUNT);
     }
 
     /** @return Builder<DailyQuizRelease> */

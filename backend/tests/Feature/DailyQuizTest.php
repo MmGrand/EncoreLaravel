@@ -40,6 +40,9 @@ class DailyQuizTest extends TestCase
         $this->actingAs($author);
         $quiz = Quiz::findOrFail($id);
         $this->addQuestions($quiz);
+        $this->putJson("/api/quizzes/$id/schedule", $date)->assertUnprocessable()
+            ->assertJsonPath('message', 'Для публикации нужно ровно 7 вопросов.');
+        $quiz->questions()->where('position', '>=', 7)->delete();
         $this->putJson("/api/quizzes/$id/schedule", $date)->assertNoContent();
         $this->putJson("/api/quizzes/$id/schedule", $date)->assertNoContent();
         $this->getJson("/api/quizzes/$id/play")->assertNotFound();
@@ -66,6 +69,27 @@ class DailyQuizTest extends TestCase
             }
         }
         $this->getJson('/api/daily-quizzes/calendar')->assertJsonPath('completed', 7)->assertJsonPath('eligible', true);
+    }
+
+    public function test_daily_draft_question_limit_is_seven(): void
+    {
+        $author = User::factory()->create();
+        config(['daily-quizzes.admin_id' => $author->id, 'services.deezer.enabled' => true]);
+        $date = DailyQuizRelease::today()->addDay()->toDateString();
+        $id = $this->actingAs($author)->postJson('/api/daily-quizzes/reservations', ['date' => $date])->assertOk()->json('quiz_id');
+        $questions = array_map(fn ($trackId) => [
+            'text' => 'Угадайте исполнителя',
+            'deezer_track' => ['id' => $trackId, 'artist' => "Исполнитель $trackId", 'title' => "Песня $trackId"],
+            'options' => [['text' => 'Верно', 'is_correct' => true], ['text' => 'Неверно', 'is_correct' => false]],
+        ], range(1, 8));
+
+        $this->putJson("/api/quizzes/$id", ['title' => 'Квиз дня', 'questions' => $questions])
+            ->assertUnprocessable()->assertJsonValidationErrors('questions');
+        $this->assertSame(0, Quiz::findOrFail($id)->questions()->count());
+
+        $this->putJson("/api/quizzes/$id", ['title' => 'Квиз дня', 'questions' => array_slice($questions, 0, 7)])
+            ->assertOk()->assertJsonCount(7, 'data.questions');
+        $this->assertSame(7, Quiz::findOrFail($id)->questions()->count());
     }
 
     public function test_expired_reservation_preserves_the_draft_and_can_be_reclaimed(): void
@@ -115,8 +139,8 @@ class DailyQuizTest extends TestCase
         $this->getJson('/api/daily-quizzes/today')->assertJsonPath('data.automatic.title', 'Поп');
         $quiz = DailyQuizRelease::query()->where('date', '2027-01-03')->sole()->quiz;
         $this->assertSame('text', $quiz->answer_mode);
-        $this->assertCount(5, $quiz->questions->pluck('deezer_track.artist')->unique());
-        $this->assertSame([3, 5, 7, 8, 9], $quiz->questions->pluck('deezer_track.id')->all());
+        $this->assertCount(7, $quiz->questions->pluck('deezer_track.artist')->unique());
+        $this->assertSame([3, 5, 7, 8, 9, 11, 12], $quiz->questions->pluck('deezer_track.id')->all());
         $this->assertSame(['Исполнитель 3', 'Соисполнитель'], $quiz->questions->first()->deezer_track['artists']);
         $requests = Http::recorded()->count();
         $this->artisan('daily-quizzes:generate')->assertSuccessful();
@@ -125,7 +149,10 @@ class DailyQuizTest extends TestCase
 
         $futureRelease = DailyQuizRelease::query()->where('date', '2027-01-04')->sole();
         $future = $futureRelease->quiz;
-        $this->assertSame([6, 11, 12, 13, 14], $future->questions->pluck('deezer_track.id')->all());
+        $this->assertSame([6, 13, 14, 15, 16, 17, 18], $future->questions->pluck('deezer_track.id')->all());
+        $future->questions()->where('position', '>=', 5)->delete();
+        $this->artisan('daily-quizzes:generate')->assertSuccessful();
+        $this->assertSame(7, $future->questions()->count());
         $futureRelease->update(['theme_key' => null]);
         $future->update(['title' => 'Выпуск из старой заготовки']);
         $nicheRelease = DailyQuizRelease::query()->where('date', '2027-01-05')->sole();
@@ -152,6 +179,8 @@ class DailyQuizTest extends TestCase
             5 => ['Feliz Año Nuevo', 87],
             6 => ['New Year', 85],
             7 => ['Песня без праздничной темы', 100],
+            13 => ['New Year’s Day', 60],
+            14 => ['Feliz Año Nuevo otra vez', 55],
         ];
 
         Http::preventStrayRequests();
@@ -164,8 +193,8 @@ class DailyQuizTest extends TestCase
 
                 $ids = match ($query['q']) {
                     'новый год' => [3, 1, 7, 2],
-                    'año nuevo' => [5, 4],
-                    'new year' => [6],
+                    'año nuevo' => [5, 4, 14],
+                    'new year' => [6, 13],
                     default => [],
                 };
 
@@ -174,7 +203,7 @@ class DailyQuizTest extends TestCase
                 ], $ids)]);
             },
             'api.deezer.com/genre' => Http::response(['data' => []]),
-            'api.deezer.com/chart/0/tracks*' => Http::response(['data' => array_map(fn ($id) => ['id' => $id], [1, 8, 9, 10, 11, 12])]),
+            'api.deezer.com/chart/0/tracks*' => Http::response(['data' => array_map(fn ($id) => ['id' => $id], [1, 8, 9, 10, 11, 12, 15, 16])]),
             'api.deezer.com/track/*' => function (Request $request) use ($songs) {
                 $id = (int) Str::afterLast($request->url(), '/');
 
@@ -190,12 +219,12 @@ class DailyQuizTest extends TestCase
         $generator->generate('2026-12-31', $owner);
         $holiday = DailyQuizRelease::query()->where('date', '2026-12-31')->sole()->quiz;
         $this->assertSame('Новогодние песни', $holiday->title);
-        $this->assertSame([4, 1, 5, 6, 2], $holiday->questions->pluck('deezer_track.id')->all());
+        $this->assertSame([4, 1, 5, 6, 2, 3, 13], $holiday->questions->pluck('deezer_track.id')->all());
 
         $generator->generate('2027-01-01', $owner);
         $fallback = DailyQuizRelease::query()->where('date', '2027-01-01')->sole()->quiz;
         $this->assertSame('Популярное сейчас', $fallback->title);
-        $this->assertSame([8, 9, 10, 11, 12], $fallback->questions->pluck('deezer_track.id')->all());
+        $this->assertSame([8, 9, 10, 11, 12, 15, 16], $fallback->questions->pluck('deezer_track.id')->all());
         $this->assertDatabaseCount('quizzes', 2);
     }
 

@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { isAxiosError } from 'axios'
 import { api } from '../lib/api'
+import { DAILY_QUIZ_QUESTION_COUNT } from '../stores/quiz'
 
 const route = useRoute()
 const router = useRouter()
@@ -55,7 +56,7 @@ onMounted(() => { if (choosing.value) void load() })
     <h1 class="page-title">{{ choosing ? 'Календарь выпусков' : 'Создать квиз' }}</h1>
     <div v-if="!choosing" class="grid gap-4 sm:grid-cols-2">
       <RouterLink class="panel quiz-card" :to="{ name: 'quiz-friends' }"><h2 class="section-title">Для друзей</h2><p>10 вопросов для игры по ссылке или из каталога. Доступно без аккаунта.</p></RouterLink>
-      <button class="panel quiz-card text-left" @click="load()"><span class="section-title">Рейтинговый на дату</span><span>Выберите день, когда ваш квиз появится на главной.</span></button>
+      <button class="panel quiz-card text-left" @click="load()"><span class="section-title">Рейтинговый на дату</span><span>{{ DAILY_QUIZ_QUESTION_COUNT }} вопросов. Выберите день, когда ваш квиз появится на главной.</span></button>
     </div>
     <p v-if="error" class="notice notice-error" role="alert">{{ error }} <button class="text-link" @click="load()">Обновить</button></p>
     <template v-if="choosing && calendar">

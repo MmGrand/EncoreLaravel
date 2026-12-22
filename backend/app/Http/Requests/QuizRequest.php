@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Models\DailyQuizRelease;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
@@ -18,7 +19,7 @@ class QuizRequest extends FormRequest
         $textMode = $this->input('answer_mode') === 'text';
 
         $existing = $this->route('id') ? $this->user()->quizzes()->find($this->route('id')) : null;
-        $limit = max(10, $existing?->questions()->count() ?? 0);
+        $limit = max($existing?->reserved_until !== null ? DailyQuizRelease::QUESTION_COUNT : 10, $existing?->questions()->count() ?? 0);
 
         return [
             'title' => ['required', 'string', 'max:255'],

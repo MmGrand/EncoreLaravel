@@ -16,7 +16,7 @@ class DailyQuizRelease extends Model
 
     public const TIMEZONE = 'Europe/Moscow';
 
-    public const AUTOMATIC_QUESTION_COUNT = 5;
+    public const QUESTION_COUNT = 7;
 
     public static function today(): Carbon
     {
