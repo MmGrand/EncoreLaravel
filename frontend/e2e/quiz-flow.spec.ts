@@ -169,7 +169,7 @@ test('registers, shares, plays, scores, deletes and cleans up a quiz audio objec
     expect((await playerPlaybackPromise).ok()).toBe(true)
     await expect(playerPage.getByRole('timer')).toBeVisible()
     await expect(playerPage.getByRole('radio', { name: /Тестовый тон/ })).toBeEnabled()
-    await playerPage.getByText('Тестовый тон', { exact: true }).click()
+    await playerPage.getByRole('group', { name: 'ВЫБЕРИТЕ ОТВЕТ' }).getByText('Тестовый тон', { exact: true }).click()
     await playerPage.getByRole('button', { name: 'Посмотреть результат' }).click()
     await expect(playerPage.getByText('1/1', { exact: true })).toBeVisible()
     await expect(playerPage.getByRole('button', { name: 'Пройти ещё раз' })).toHaveCount(0)
@@ -338,7 +338,7 @@ test('plays a published guest quiz without an account or a saved attempt', async
     await expect.poll(() => guest.locator('audio').evaluate(audio => (audio as HTMLAudioElement).currentTime)).toBeGreaterThan(0)
     for (let index = 0; index < 10; index++) {
       if (index > 0) await guest.getByRole('button', { name: 'Воспроизвести аудио' }).click()
-      await guest.getByText('Тестовый тон', { exact: true }).click()
+      await guest.getByRole('group', { name: 'ВЫБЕРИТЕ ОТВЕТ' }).getByText('Тестовый тон', { exact: true }).click()
       if (index < 9) await guest.getByRole('button', { name: 'Следующий трек' }).click()
     }
     await guest.getByRole('button', { name: 'Посмотреть результат' }).click()
