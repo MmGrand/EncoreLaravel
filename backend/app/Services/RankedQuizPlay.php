@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Http\Resources\QuizPlayResource;
 use App\Models\Question;
 use App\Models\Quiz;
+use App\Models\QuizAttempt;
 use App\Models\User;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -21,7 +22,7 @@ class RankedQuizPlay
         if (! Gate::forUser($user)->allows('play', $quiz)) {
             return false;
         }
-        if ($quiz->user_id === $user->id || $quiz->attempts()->where('user_id', $user->id)->exists()) {
+        if ($quiz->user_id === $user->id) {
             return true;
         }
         $session = DB::table('quiz_play_sessions')->where('quiz_id', $quiz->id)->where('user_id', $user->id)->first();
@@ -37,6 +38,10 @@ class RankedQuizPlay
     {
         return DB::transaction(function () use ($user, $quizId): array {
             $quiz = $this->quiz($user, $quizId);
+            $attempt = $quiz->attempts()->where('user_id', $user->id)->first();
+            if ($attempt !== null) {
+                return $this->completedState($attempt);
+            }
             $session = $this->session($quiz, $user);
 
             if ($session === null) {
@@ -45,6 +50,7 @@ class RankedQuizPlay
                 return [
                     'status' => 'ready',
                     'total' => $quiz->questions->count(),
+                    'history' => [],
                     'question' => $question === null ? null : QuizPlayResource::question($question),
                 ];
             }
@@ -59,6 +65,7 @@ class RankedQuizPlay
         abort_unless($quiz->publication_mode !== Quiz::PUBLICATION_GUEST && Gate::forUser($user)->allows('play', $quiz), 404);
         abort_if($quiz->user_id === $user->id, 403, 'Автор может пройти квиз только в тренировочном режиме.');
         $session = DB::table('quiz_play_sessions')->where('quiz_id', $quizId)->where('user_id', $user->id)->first();
+        abort_if($session === null && $quiz->attempts()->where('user_id', $user->id)->exists(), 409, 'Результат прохождения уже сохранён.');
         $track = null;
         $url = null;
         if ($session?->question_started_at === null && $session?->finished_at === null) {
@@ -145,8 +152,13 @@ class RankedQuizPlay
         if ($session->finished_at !== null) {
             $result = $quiz->attempts()->where('user_id', $session->user_id)->firstOrFail();
 
-            return ['status' => 'completed', 'result' => $result->result_snapshot, 'total' => $quiz->questions->count()];
+            return $this->completedState($result);
         }
+
+        $history = array_map(fn (array $answer, int $index) => [
+            'question' => QuizPlayResource::question($quiz->questions->get($index), includeAudioPath: false),
+            'answer' => $answer,
+        ], $answers, array_keys($answers));
 
         if ($session->question_started_at !== null) {
             $elapsed = $this->elapsed($session);
@@ -162,6 +174,7 @@ class RankedQuizPlay
                 'status' => 'question',
                 'total' => $quiz->questions->count(),
                 'index' => count($answers),
+                'history' => $history,
                 'remaining_ms' => $question->timeLimitMs() - $elapsed,
                 'question' => QuizPlayResource::question($question),
             ];
@@ -178,6 +191,7 @@ class RankedQuizPlay
                 'index' => count($answers) - 1,
                 'question' => QuizPlayResource::question($question),
                 'answer' => $last,
+                'history' => $history,
                 'next_question' => $nextQuestion === null ? null : QuizPlayResource::question($nextQuestion),
             ];
         }
@@ -187,6 +201,7 @@ class RankedQuizPlay
         return [
             'status' => 'ready',
             'total' => $quiz->questions->count(),
+            'history' => [],
             'question' => $question === null ? null : QuizPlayResource::question($question),
         ];
     }
@@ -194,6 +209,25 @@ class RankedQuizPlay
     private function elapsed(stdClass $session): int
     {
         return max(0, (int) floor(Carbon::parse($session->question_started_at)->diffInMilliseconds(now(), false)));
+    }
+
+    private function completedState(QuizAttempt $attempt): array
+    {
+        $snapshot = $attempt->result_snapshot ?? [];
+
+        return [
+            'status' => 'completed',
+            'total' => $attempt->total,
+            'result' => [
+                'score' => $attempt->score,
+                'total' => $attempt->total,
+                'duration_ms' => $attempt->duration_ms,
+                'average_duration_ms' => $attempt->averageCorrectDurationMs(),
+                'details' => $snapshot['details'] ?? [],
+                'questions' => $snapshot['questions'] ?? [],
+                'is_saved' => true,
+            ],
+        ];
     }
 
     private function recordAnswer(Quiz $quiz, stdClass $session, int|string|null $value): void

@@ -1,0 +1,16 @@
+.leaderboard-panel { border-top: 3px solid var(--accent); }
+.leaderboard-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: .75rem; }
+.leaderboard-stats { display: grid; grid-template-columns: 4rem 5rem; align-items: center; gap: .75rem; }
+.leaderboard-mobile-label { display: none; }
+.rank-badge { display: grid; place-items: center; flex-shrink: 0; min-width: 2rem; height: 2rem; padding-inline: .25rem; border-radius: .65rem; background: var(--surface-input); color: var(--muted); font-weight: 800; font-variant-numeric: tabular-nums; }
+.rank-1 { background: #e6bd65; color: #382605; }
+.rank-2 { background: #c1c6d6; color: #242733; }
+.rank-3 { background: #cb9679; color: #3d2012; }
+@media (max-width: 480px) {
+  .leaderboard-panel { padding: .8rem; }
+  .leaderboard-row { gap: .5rem; padding-inline: .5rem; }
+  .leaderboard-stats { grid-template-columns: minmax(3.75rem, auto); gap: .1rem; }
+  .leaderboard-desktop-label { display: none; }
+  .leaderboard-mobile-label { display: block; }
+  .rank-badge { min-width: 1.5rem; height: 1.65rem; font-size: .75rem; }
+}

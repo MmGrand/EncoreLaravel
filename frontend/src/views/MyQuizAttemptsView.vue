@@ -143,7 +143,7 @@ function handleTabKeydown(event: KeyboardEvent, currentTab: HistoryTab): void {
           <RouterLink :to="{ name: 'quiz-catalog' }" class="text-link mt-4 inline-block">Перейти в каталог</RouterLink>
         </div>
         <div v-else class="panel">
-          <AttemptHistoryTable label="Мои прохождения" :attempts="history.data" show-quiz />
+          <AttemptHistoryTable label="Мои прохождения" :attempts="history.data" show-quiz link-to-result />
         </div>
         <nav v-if="history.meta.last_page > 1" aria-label="Страницы прохождений" class="editor-actions">
           <button type="button" class="button button-secondary" :disabled="page <= 1"

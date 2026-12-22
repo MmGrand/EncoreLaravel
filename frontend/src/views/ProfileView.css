@@ -1,0 +1,1 @@
+.profile-settings-trigger:focus:not(:focus-visible) { outline: none; }

@@ -126,23 +126,26 @@ class ProfileTest extends TestCase
     public function test_catalog_and_leaderboard_link_to_profiles_only_while_open(): void
     {
         $author = User::factory()->create();
-        $player = User::factory()->create();
+        $player = User::factory()->create(['avatar_key' => 'vinyl']);
         $quiz = $this->quiz($author, 'Музыка');
         $this->attempt($quiz, $player, 1, 1, 1000);
         $leaderboard = "/api/quizzes/{$quiz->id}/leaderboard";
 
         $this->actingAs($author)->getJson('/api/catalog/quizzes')->assertOk()->assertJsonPath('data.0.creator_profile_id', null);
-        $this->getJson($leaderboard)->assertOk()->assertJsonPath('data.0.profile_id', null);
+        $this->getJson($leaderboard)->assertOk()->assertJsonPath('data.0.profile_id', null)
+            ->assertJsonPath('data.0.avatar_key', null)->assertJsonPath('data.0.is_current_user', false);
 
         $this->patchJson('/api/profile', ['is_profile_public' => true])->assertOk();
         $this->actingAs($player)->patchJson('/api/profile', ['is_profile_public' => true])->assertOk();
         $this->getJson('/api/catalog/quizzes')->assertOk()->assertJsonPath('data.0.creator_profile_id', $author->id);
-        $this->getJson($leaderboard)->assertOk()->assertJsonPath('data.0.profile_id', $player->id);
+        $this->getJson($leaderboard)->assertOk()->assertJsonPath('data.0.profile_id', $player->id)
+            ->assertJsonPath('data.0.avatar_key', 'vinyl')->assertJsonPath('data.0.is_current_user', true);
 
         $this->patchJson('/api/profile', ['is_profile_public' => false])->assertOk();
         $this->actingAs($author)->patchJson('/api/profile', ['is_profile_public' => false])->assertOk();
         $this->getJson('/api/catalog/quizzes')->assertOk()->assertJsonPath('data.0.creator_profile_id', null);
-        $this->getJson($leaderboard)->assertOk()->assertJsonPath('data.0.profile_id', null);
+        $this->getJson($leaderboard)->assertOk()->assertJsonPath('data.0.profile_id', null)
+            ->assertJsonPath('data.0.avatar_key', null)->assertJsonPath('data.0.is_current_user', false);
     }
 
     private function quiz(User $author, string $title, bool $published = true): Quiz

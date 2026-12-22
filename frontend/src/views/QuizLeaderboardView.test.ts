@@ -31,7 +31,7 @@ async function mount(): Promise<void> {
 function page(number: number) {
   return {
     data: {
-      data: [{ id: number, place: 1, user_name: 'Игрок', profile_id: number === 2 ? 8 : null, score: 3, total: 4, duration_ms: 12345 }],
+      data: [{ id: number, place: 1, user_name: 'Игрок', profile_id: number === 2 ? 8 : null, avatar_key: number === 2 ? 'vinyl' : null, is_current_user: number === 2, score: 3, total: 4, duration_ms: 12345, average_duration_ms: 3100 }],
       meta: { quiz_title: 'Музыка', current_page: number, last_page: 2, total: 21 },
     },
   }
@@ -44,16 +44,19 @@ afterEach(() => {
 })
 
 describe('quiz leaderboard', () => {
-  it('shows places and precise time across pages', async () => {
+  it('shows places, average time, avatars and the current player across pages', async () => {
     vi.mocked(api.get).mockResolvedValueOnce(page(1)).mockResolvedValueOnce(page(2))
     await mount()
-    await vi.waitFor(() => expect(container.textContent).toContain('Время: 12.345 с'))
-    expect(container.textContent).toContain('Место 1 · Игрок')
+    await vi.waitFor(() => expect(container.textContent).toContain('3,1 с'))
+    expect(container.querySelector('[aria-label="Место 1"]')).not.toBeNull()
+    expect(container.querySelector('img')?.src).toContain('/avatars/mascot.webp')
     expect(container.querySelector('a[href^="/profile/"]')).toBeNull()
     Array.from(container.querySelectorAll('button')).find(button => button.textContent?.includes('Далее'))!.click()
     await vi.waitFor(() => expect(container.textContent).toContain('Страница 2 из 2'))
     expect(api.get).toHaveBeenLastCalledWith('/quizzes/9/leaderboard', { params: { page: 2 } })
-    expect(container.textContent).toContain('Место 1')
+    expect(container.querySelector('[aria-label="Место 1"]')).not.toBeNull()
+    expect(container.querySelector('img')?.src).toContain('/avatars/vinyl.webp')
+    expect(container.textContent).toContain('Вы')
     const player = container.querySelector<HTMLAnchorElement>('a[href="/profile/8"]')!
     expect(player.textContent).toBe('Игрок')
     player.click()

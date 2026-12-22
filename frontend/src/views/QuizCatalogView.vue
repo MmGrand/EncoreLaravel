@@ -126,7 +126,7 @@ onBeforeUnmount(() => {
         </div>
         <div class="quiz-card-actions">
           <RouterLink :to="{ name: quiz.publication_mode === 'guest' ? 'quiz-guest-play' : 'quiz-play', params: { id: quiz.id } }"
-            class="button button-primary">Пройти</RouterLink>
+            class="button button-primary">{{ quiz.has_result && quiz.publication_mode !== 'guest' ? 'Мой результат' : 'Пройти' }}</RouterLink>
           <span v-if="quiz.publication_mode === 'guest'" class="muted text-sm">Гостевой квиз</span>
           <RouterLink v-else :to="{ name: 'quiz-leaderboard', params: { id: quiz.id } }" class="text-link">Турнирная таблица</RouterLink>
         </div>

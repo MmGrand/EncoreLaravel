@@ -55,12 +55,18 @@ class RankedQuizPlayTest extends TestCase
 
         $this->travel(3)->seconds();
         $this->postJson("/api/quizzes/$quiz->id/ranked-play/questions/$first->id/answer", ['option_id' => $first->options[0]->id])
-            ->assertOk()->assertJsonPath('status', 'answered')->assertJsonPath('answer.duration_ms', 3000);
+            ->assertOk()->assertJsonPath('status', 'answered')->assertJsonPath('answer.duration_ms', 3000)
+            ->assertJsonCount(1, 'history')->assertJsonPath('history.0.question.id', $first->id)
+            ->assertJsonPath('history.0.answer.correct_option_id', $first->options[0]->id)
+            ->assertJsonMissingPath('history.0.question.audio_path');
         $this->postJson("/api/quizzes/$quiz->id/ranked-play/questions/$first->id/answer", ['option_id' => $first->options[0]->id])
             ->assertOk()->assertJsonPath('status', 'answered');
         $this->postJson("/api/quizzes/$quiz->id/ranked-play/questions/$first->id/answer", ['option_id' => $first->options[1]->id])
             ->assertStatus(409);
         $this->postJson("/api/quizzes/$quiz->id/ranked-play/questions")->assertJsonPath('question.id', $second->id);
+        $this->getJson("/api/quizzes/$quiz->id/ranked-play")->assertOk()
+            ->assertJsonCount(1, 'history')->assertJsonPath('history.0.answer.duration_ms', 3000)
+            ->assertJsonMissingPath('question.correct_option_id');
         $this->travel(31)->seconds();
         $this->getJson("/api/quizzes/$quiz->id/ranked-play")->assertOk()
             ->assertJsonPath('status', 'completed')->assertJsonPath('result.score', 1)
@@ -68,7 +74,11 @@ class RankedQuizPlayTest extends TestCase
             ->assertJsonPath('result.details.1.chosen_option_id', null)
             ->assertJsonPath('result.questions.0.text', 'Вопрос 0');
         $this->assertDatabaseHas('quiz_attempts', ['quiz_id' => $quiz->id, 'user_id' => $player->id, 'score' => 1, 'duration_ms' => 33000]);
-        $this->getJson("/api/quizzes/$quiz->id/play")->assertJsonPath('data.ranked', false);
+        $this->getJson("/api/quizzes/$quiz->id/play")->assertJsonPath('data.ranked', true)->assertJsonCount(0, 'data.questions');
+        $this->getJson("/api/quizzes/$quiz->id/ranked-play")->assertJsonPath('status', 'completed')
+            ->assertJsonPath('result.average_duration_ms', 3000)->assertJsonCount(2, 'result.details');
+        $this->getJson('/api/catalog/quizzes')->assertJsonPath('data.0.has_result', true);
+        $this->postJson('/api/audio/playback-url', ['object_key' => $first->audio_path])->assertNotFound();
     }
 
     public function test_ranked_text_play_reveals_song_titles_at_completion_and_locks_answer_data(): void
@@ -94,7 +104,8 @@ class RankedQuizPlayTest extends TestCase
         $this->travel(2)->seconds();
         $this->postJson("$url/questions/$first/answer", ['answer_text' => 'гроб'])->assertOk()
             ->assertJsonPath('answer.is_correct', true)->assertJsonPath('answer.correct_artist', 'Гражданская оборона')
-            ->assertJsonMissingPath('answer.song_title')->assertJsonMissingPath('next_question.text_answer');
+            ->assertJsonMissingPath('answer.song_title')->assertJsonMissingPath('next_question.text_answer')
+            ->assertJsonMissingPath('history.0.answer.song_title')->assertJsonMissingPath('history.0.question.text_answer');
         $this->postJson("$url/questions/$first/answer", ['answer_text' => 'гроб'])->assertOk()->assertJsonPath('status', 'answered');
         $this->postJson("$url/questions/$first/answer", ['answer_text' => 'Гражданская оборона'])->assertConflict();
         $this->getJson($url)->assertOk()->assertJsonPath('answer.answer_text', 'гроб')->assertJsonMissingPath('answer.song_title');
@@ -222,6 +233,27 @@ class RankedQuizPlayTest extends TestCase
             ->assertJsonPath('data.0.place', 1)->assertJsonPath('data.1.place', 22);
     }
 
+    public function test_rankings_use_rounded_average_time_after_score(): void
+    {
+        $owner = User::factory()->create();
+        $quiz = $this->quiz($owner);
+        foreach ([[2, 2, 10400, []], [2, 4, 20999, [5200, 5299]], [2, 2, 10500, []], [2, 4, 30000, []], [1, 2, 1000, [500]], [0, 2, 30000, []]] as [$score, $total, $duration, $correctTimes]) {
+            $quiz->attempts()->create([
+                'user_id' => User::factory()->create()->id, 'score' => $score, 'total' => $total,
+                'duration_ms' => $duration, 'created_at' => now(),
+                'result_snapshot' => ['details' => array_map(fn (int $time) => ['is_correct' => true, 'duration_ms' => $time], $correctTimes)],
+            ]);
+        }
+
+        $this->actingAs($owner)->getJson("/api/quizzes/$quiz->id/leaderboard")->assertOk()
+            ->assertJsonPath('data.0.place', 1)->assertJsonPath('data.0.average_duration_ms', 5200)
+            ->assertJsonPath('data.1.place', 1)->assertJsonPath('data.1.average_duration_ms', 5200)
+            ->assertJsonPath('data.2.place', 3)->assertJsonPath('data.2.average_duration_ms', 5300)
+            ->assertJsonPath('data.3.place', 4)->assertJsonPath('data.3.average_duration_ms', null)
+            ->assertJsonPath('data.4.place', 5)->assertJsonPath('data.4.average_duration_ms', 500)
+            ->assertJsonPath('data.5.place', 6)->assertJsonPath('data.5.average_duration_ms', null);
+    }
+
     public function test_first_start_locks_questions_but_allows_title_changes(): void
     {
         $owner = User::factory()->create();
@@ -292,7 +324,7 @@ class RankedQuizPlayTest extends TestCase
         $this->postJson('/api/audio/playback-url', ['object_key' => $third->audio_path])->assertNotFound();
     }
 
-    public function test_total_time_includes_incorrect_answers(): void
+    public function test_average_time_excludes_incorrect_answers(): void
     {
         $owner = User::factory()->create();
         $player = User::factory()->create();
@@ -309,7 +341,9 @@ class RankedQuizPlayTest extends TestCase
         $this->travel(5)->seconds();
         $this->postJson("/api/quizzes/$quiz->id/ranked-play/questions/$second->id/answer", [
             'option_id' => $second->options[0]->id,
-        ])->assertOk()->assertJsonPath('result.score', 1)->assertJsonPath('result.duration_ms', 7000);
+        ])->assertOk()->assertJsonPath('result.score', 1)->assertJsonPath('result.duration_ms', 7000)
+            ->assertJsonPath('result.average_duration_ms', 5000);
+        $this->getJson("/api/quizzes/$quiz->id/leaderboard")->assertJsonPath('data.0.average_duration_ms', 5000);
     }
 
     public function test_existing_result_without_time_prevents_another_ranked_attempt(): void
@@ -321,11 +355,13 @@ class RankedQuizPlayTest extends TestCase
         $quiz->attempts()->create([
             'user_id' => $player->id, 'score' => 1, 'total' => 1, 'created_at' => now(),
         ]);
-        $this->actingAs($player)->getJson("/api/quizzes/$quiz->id/play")->assertJsonPath('data.ranked', false);
+        $this->actingAs($player)->getJson("/api/quizzes/$quiz->id/play")->assertJsonPath('data.ranked', true)->assertJsonCount(0, 'data.questions');
+        $this->getJson("/api/quizzes/$quiz->id/ranked-play")->assertOk()->assertJsonPath('status', 'completed')
+            ->assertJsonPath('result.score', 1)->assertJsonPath('result.average_duration_ms', null)->assertJsonCount(0, 'result.details');
         $this->postJson("/api/quizzes/$quiz->id/ranked-play/questions")->assertConflict();
         $this->postJson("/api/quizzes/$quiz->id/questions/$question->id/answer", [
             'option_id' => $question->options[0]->id,
-        ])->assertOk();
+        ])->assertForbidden();
         $this->getJson("/api/quizzes/$quiz->id/leaderboard")->assertOk()->assertJsonCount(0, 'data');
         $this->assertDatabaseCount('quiz_attempts', 1);
     }

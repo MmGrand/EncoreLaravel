@@ -180,13 +180,10 @@ describe('quiz player', () => {
     })
   })
 
-  it('switches to training after a ranked result', async () => {
+  it('shows the saved ranked result without offering another attempt', async () => {
     vi.mocked(api.get).mockImplementation(async (url) => {
       if (url === '/quizzes/9/ranked-play') return { data: { status: 'ready', total: 1, question: quiz.questions[0] } }
-      if (vi.mocked(api.get).mock.calls.filter(([path]) => path === '/quizzes/9/play').length === 1) {
-        return { data: { data: { ...quiz, ranked: true, questions: [] } } }
-      }
-      return { data: { data: { ...quiz, ranked: false } } }
+      return { data: { data: { ...quiz, ranked: true, questions: [] } } }
     })
     vi.mocked(api.post)
       .mockResolvedValueOnce({ data: { status: 'question', index: 0, total: 1, remaining_ms: 30000, question: quiz.questions[0] } })
@@ -199,10 +196,21 @@ describe('quiz player', () => {
     container.querySelector<HTMLInputElement>('input[value="101"]')!.click()
     await vi.waitFor(() => expect(container.textContent).toContain('Посмотреть результат'))
     button('Посмотреть результат').click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Пройти ещё раз'))
-    button('Пройти ещё раз').click()
-    await vi.waitFor(() => expect(container.textContent).toContain('Воспроизвести трек'))
-    expect(container.querySelector<HTMLInputElement>('input[type="radio"]')?.disabled).toBe(true)
+    await vi.waitFor(() => expect(container.textContent).toContain('Ваш результат'))
+    expect(container.textContent).not.toContain('Пройти ещё раз')
+    expect(container.querySelector('input[type="radio"]')).toBeNull()
+    expect(container.querySelector('a[href="/quizzes/9/leaderboard"]')).not.toBeNull()
+  })
+
+  it('opens the completed result immediately when revisiting a ranked quiz', async () => {
+    vi.mocked(api.get).mockImplementation(async (url) => url === '/quizzes/9/ranked-play'
+      ? { data: { status: 'completed', total: 2, result: { score: 0, total: 2, duration_ms: 60000, average_duration_ms: null, details: [], questions: [], is_saved: true } } }
+      : { data: { data: { ...quiz, ranked: true, questions: [] } } })
+    await mount(false)
+    await vi.waitFor(() => expect(container.textContent).toContain('Ваш результат'))
+    expect(container.textContent).toContain('—')
+    expect(container.textContent).not.toContain('Пройти ещё раз')
+    expect(api.post).not.toHaveBeenCalled()
   })
 
   it('only enables answers after playback starts, and locks them again for each new question', async () => {
@@ -259,9 +267,14 @@ describe('quiz player', () => {
     expect(container.querySelector('.play-option-incorrect')).toBeNull()
     expect(container.textContent).toContain('Верно!')
     expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/11/answer', { option_id: 101 })
-    button('Следующий трек').click()
+    container.querySelector('a')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    await nextTick()
+    expect(container.querySelector('.play-question-meta')?.textContent).toContain('ВОПРОС 1 ИЗ 2')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     await nextTick()
     expect(container.textContent).toContain('Второй вопрос')
+    expect(container.querySelector('[aria-label="Ваши ответы"]')?.textContent).toContain('Первый вопрос')
+    expect(container.querySelector('.segment-correct')).not.toBeNull()
     expect(container.textContent).not.toContain('Правильный ответ:')
 
     await startAudio()
@@ -271,7 +284,7 @@ describe('quiz player', () => {
     expect(container.textContent).toContain('Правильный ответ: Верно')
     expect(api.post).toHaveBeenCalledWith('/quizzes/9/questions/12/answer', { option_id: 202 })
     expect(api.post).not.toHaveBeenCalledWith('/quizzes/9/attempts', expect.anything())
-    button('Посмотреть результат').click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }))
     await vi.waitFor(() => expect(api.post).toHaveBeenCalledWith('/quizzes/9/attempts', {
       answers: [{ question_id: 11, option_id: 101 }, { question_id: 12, option_id: 202 }],
       idempotency_key: expect.any(String),
@@ -331,7 +344,7 @@ describe('quiz player', () => {
     })
   })
 
-  it('reveals the correct answer after a timeout or manual skip and waits for navigation', async () => {
+  it('reveals the correct answer after a timeout and offers no manual skip for choice questions', async () => {
     vi.useFakeTimers()
     vi.mocked(api.post).mockImplementation(async (url) => {
       if (url === '/quizzes/9/questions/11/answer') return { data: { correct_option_id: 101 } }
@@ -372,12 +385,13 @@ describe('quiz player', () => {
     await nextTick()
     expect(container.textContent).toContain('Второй вопрос')
     expect(container.textContent).not.toContain('Правильный ответ: Да')
-    expect(container.textContent).not.toContain('Время вышло')
+    expect(container.querySelector('.play-question')?.textContent).not.toContain('Время вышло')
+    expect(container.querySelector('[aria-label="Ваши ответы"]')?.textContent).toContain('Время вышло')
 
     button('Воспроизвести трек').click()
     await vi.advanceTimersByTimeAsync(0)
-    button('Пропустить').click()
-    await vi.advanceTimersByTimeAsync(0)
+    expect(container.querySelector('button[aria-label="Пропустить"]')).toBeNull()
+    await vi.advanceTimersByTimeAsync(30_000)
     expect(container.textContent).toContain('Правильный ответ: Верно')
     expect(api.post).not.toHaveBeenCalledWith('/quizzes/9/attempts', expect.anything())
     button('Посмотреть результат').click()
@@ -390,7 +404,7 @@ describe('quiz player', () => {
     expect(container.textContent).toContain('Правильных ответов: 0 из 2')
     expect(container.textContent).toContain('в ней сохранён результат вашего первого прохождения.')
     expect(container.textContent).toContain('Время вышло — ответ не выбран.')
-    expect(container.textContent).toContain('Ответ пропущен.')
+    expect(container.textContent).not.toContain('Ответ пропущен.')
   })
 
   it('retains the selected answer and retries a failed answer check', async () => {

@@ -4,12 +4,13 @@ import VolumeControl from './VolumeControl.vue'
 import { api } from '../lib/api'
 import { useSoundStore } from '../stores/sound'
 
-const props = defineProps<{ savedPath: string; audio: Blob | null; beforePlay?: () => Promise<void | string>; loadPlaybackUrl?: () => Promise<string> }>()
+const props = defineProps<{ savedPath: string; audio: Blob | null; beforePlay?: () => Promise<void | string>; loadPlaybackUrl?: () => Promise<string>; quizPlayer?: boolean }>()
 const emit = defineEmits<{
   started: []
 }>()
 const sound = useSoundStore()
 const element = ref<HTMLAudioElement | null>(null)
+const playButton = ref<HTMLButtonElement | null>(null)
 const loading = ref(false)
 const playing = ref(false)
 const current = ref(0)
@@ -17,6 +18,8 @@ const duration = ref(0)
 const error = ref('')
 let objectUrl = ''
 let generation = 0
+
+defineExpose({ focusPlay: () => playButton.value?.focus({ preventScroll: true }) })
 
 function reset(): void {
   generation += 1
@@ -103,16 +106,21 @@ function formatTime(seconds: number): string {
   const whole = Math.floor(seconds)
   return `${Math.floor(whole / 60)}:${String(whole % 60).padStart(2, '0')}`
 }
+
+function preventRepeatedPlay(event: KeyboardEvent): void {
+  if (event.repeat) event.preventDefault()
+}
 </script>
 
 <template>
-  <div class="audio-player">
+  <div class="audio-player" :class="{ 'quiz-audio-player': quizPlayer }">
     <audio ref="element" preload="metadata" @play="playing = true; emit('started')" @pause="playing = false" @ended="playing = false"
       @timeupdate="updateTime" @loadedmetadata="updateTime" @error="mediaError" />
-    <button type="button" class="button button-primary icon-button" :disabled="loading"
-      :aria-label="playing ? 'Пауза' : 'Воспроизвести аудио'" @click="toggle">
+    <button ref="playButton" type="button" class="button button-primary icon-button" :disabled="loading"
+      :aria-label="playing ? 'Пауза' : 'Воспроизвести аудио'" @keydown.enter="preventRepeatedPlay" @click="toggle">
       <span aria-hidden="true">{{ playing ? '❚❚' : '▶' }}</span>
     </button>
+    <span v-if="quizPlayer" class="quiz-audio-label">{{ playing ? 'Слушаем трек' : 'Воспроизвести трек' }}</span>
     <input type="range" min="0" :max="duration || 0" step="0.01" :value="current" :disabled="!duration"
       aria-label="Позиция воспроизведения" class="audio-progress" @input="seek" />
     <span class="muted text-sm">{{ formatTime(current) }} / {{ formatTime(duration) }}</span>
@@ -121,3 +129,5 @@ function formatTime(seconds: number): string {
     <p v-if="error" role="alert" class="notice notice-error w-full">{{ error }}</p>
   </div>
 </template>
+
+<style scoped src="./AudioPlayer.css"></style>

@@ -1,0 +1,9 @@
+.quiz-audio-player { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: .75rem; padding: 1.15rem; }
+.quiz-audio-player > .button-primary { grid-column: 1 / -1; justify-self: center; width: 4.5rem; height: 4.5rem; border-radius: 50%; font-size: 1.6rem; box-shadow: 0 0 1.8rem color-mix(in srgb, var(--accent) 18%, transparent); }
+.quiz-audio-label { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: .85rem; font-weight: 650; }
+.quiz-audio-player .audio-progress { min-width: 0; width: 100%; }
+.quiz-audio-player > [role="alert"], .quiz-audio-player > [role="status"] { grid-column: 1 / -1; }
+@media (max-width: 580px) {
+  .quiz-audio-player { padding: .8rem; gap: .5rem; }
+  .quiz-audio-player > .button-primary { width: 3.75rem; height: 3.75rem; font-size: 1.35rem; }
+}

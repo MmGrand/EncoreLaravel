@@ -21,6 +21,7 @@ class QuizResource extends JsonResource
             'reserved_until' => $this->reserved_until,
             'creator_name' => $this->whenLoaded('user', fn () => $this->user->name),
             'creator_profile_id' => $this->whenLoaded('user', fn () => $this->user->is_profile_public ? $this->user->id : null),
+            'has_result' => $this->whenHas('has_result'),
             'created_at' => $this->created_at,
             'updated_at' => $this->updated_at,
             'questions' => $this->whenLoaded('questions', fn () => $this->questions->map(fn ($question) => [

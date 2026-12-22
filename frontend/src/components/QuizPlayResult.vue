@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { useRoute } from 'vue-router'
-import type { QuizAttemptResult, QuizPlayQuestion, RankedResult } from '../stores/quiz'
+import { formatAnswerTime } from '../lib/quizTime'
+import type { QuizAttemptDetail, QuizAttemptResult, QuizPlayQuestion, RankedResult } from '../stores/quiz'
 
 const props = defineProps<{
   quizId: number
@@ -13,34 +15,72 @@ const props = defineProps<{
 }>()
 defineEmits<{ practice: [] }>()
 const route = useRoute()
+const accuracy = computed(() => props.result.total > 0 ? Math.round(props.result.score * 100 / props.result.total) : 0)
 
 function optionText(questionId: number, optionId: number): string {
   return props.questions.find(question => question.id === questionId)?.options.find(option => option.id === optionId)?.text ?? 'Вариант недоступен'
 }
 
 function resultMessage(): string {
-  if (props.ranked) return 'Результат сохранён в турнирной таблице.'
+  if (props.ranked) return 'duration_ms' in props.result && props.result.duration_ms !== null ? 'Результат сохранён в турнирной таблице.' : 'Результат сохранён в истории.'
   if (props.guest || props.unsaved) return 'Результат этого прохождения не сохранён.'
   if (props.isOwner) return 'Тренировочное прохождение. Результат не учитывается в рейтинге и статистике.'
   if (props.result.is_saved) return 'В историю сохранён ваш первый результат по этому квизу.'
   return 'Это прохождение не изменило историю: в ней сохранён результат вашего первого прохождения.'
 }
+
+function correctAnswer(detail: QuizAttemptDetail): string {
+  return 'correct_artist' in detail ? detail.correct_artist : optionText(detail.question_id, detail.correct_option_id)
+}
+
+function answerFeedback(detail: QuizAttemptDetail): string {
+  if (detail.skipped) return 'Ответ пропущен.'
+  if ('answer_text' in detail) return detail.answer_text === null ? 'Время вышло — ответ не отправлен.' : `Ваш ответ: ${detail.answer_text}`
+  return detail.chosen_option_id === null ? 'Время вышло — ответ не выбран.' : `Ваш ответ: ${optionText(detail.question_id, detail.chosen_option_id)}`
+}
 </script>
 
 <template>
-  <div class="play-result panel">
-    <div class="play-result-heading">
-      <p class="play-eyebrow">РЕЗУЛЬТАТ</p>
-      <h2 class="section-title">Правильных ответов: {{ result.score }} из {{ result.total }}</h2>
-    </div>
-    <p v-if="'duration_ms' in result">Общее время: {{ (result.duration_ms / 1000).toFixed(3) }} с</p>
-    <p role="status" class="notice">
-      {{ resultMessage() }}
-    </p>
-    <ol class="play-review-list">
-      <li v-for="detail in result.details" :key="detail.question_id" class="play-review-card">
-        <div class="flex items-start justify-between gap-3">
-          <h3>{{ questions.find(question => question.id === detail.question_id)?.text ?? 'Вопрос недоступен' }}</h3>
+  <div class="play-result">
+    <section class="panel result-summary">
+      <div class="result-record" :style="{ '--score-progress': `${accuracy}%` }">
+        <div class="result-record-center">
+          <strong class="result-score">{{ result.score }}/{{ result.total }}</strong>
+          <span>Верно</span>
+        </div>
+      </div>
+      <div class="result-summary-content">
+        <p class="eyebrow">Квиз завершён</p>
+        <h2 class="result-title">Ваш результат</h2>
+        <p class="sr-only">Правильных ответов: {{ result.score }} из {{ result.total }}</p>
+        <p role="status" class="muted text-sm">{{ resultMessage() }}</p>
+        <dl class="result-metrics">
+          <div><dt>Точность</dt><dd>{{ accuracy }}%</dd></div>
+          <div v-if="'average_duration_ms' in result"><dt>Среднее время верных ответов</dt><dd>{{ formatAnswerTime(result.average_duration_ms) }}</dd></div>
+        </dl>
+        <div class="editor-actions">
+          <RouterLink v-if="ranked" :to="{ name: 'quiz-leaderboard', params: { id: quizId } }" class="button button-primary">Турнирная таблица <span aria-hidden="true">→</span></RouterLink>
+          <RouterLink v-if="!guest" :to="{ name: isOwner ? 'quizzes' : 'quiz-catalog', query: route.query }" :class="['button', ranked ? 'button-secondary' : 'button-primary']">К списку квизов</RouterLink>
+          <button v-if="guest" type="button" class="button button-primary" @click="$emit('practice')">Пройти ещё раз</button>
+        </div>
+      </div>
+    </section>
+    <section class="panel result-tracklist">
+      <h2 class="section-title">Треклист</h2>
+      <p v-if="result.details.length === 0" class="muted text-sm">Подробности ответов этого прохождения недоступны.</p>
+      <ol v-else class="play-review-list" role="list">
+      <li v-for="(detail, index) in result.details" :key="detail.question_id" class="play-review-card">
+        <span class="result-track-status" :class="detail.is_correct ? 'result-track-correct' : 'result-track-incorrect'" :aria-label="`Вопрос ${index + 1}: ${detail.is_correct ? 'Верно' : 'Неверно'}`">{{ detail.is_correct ? '✓' : '×' }}</span>
+        <div class="result-track-content">
+          <p class="muted text-xs">{{ index + 1 }}. {{ questions.find(question => question.id === detail.question_id)?.text ?? 'Вопрос недоступен' }}</p>
+          <h3><span class="sr-only">{{ 'correct_artist' in detail ? 'Исполнитель: ' : detail.is_correct ? 'Ваш ответ: ' : 'Правильный ответ: ' }}</span>{{ correctAnswer(detail) }}</h3>
+          <p v-if="'song_title' in detail && detail.song_title" class="muted text-xs"><span class="sr-only">Песня: </span>{{ detail.song_title }}</p>
+          <p v-else-if="detail.deezer_track" class="muted text-xs">{{ detail.deezer_track.artist }} — {{ detail.deezer_track.title }}</p>
+          <p v-if="!detail.is_correct" class="play-answer-incorrect">{{ answerFeedback(detail) }}</p>
+          <p v-else-if="'answer_text' in detail && detail.answer_text !== null && detail.answer_text !== detail.correct_artist" class="muted text-xs">{{ answerFeedback(detail) }}</p>
+        </div>
+        <div class="result-track-meta">
+          <span v-if="'duration_ms' in detail && typeof detail.duration_ms === 'number'" class="muted text-xs tabular-nums">{{ formatAnswerTime(detail.duration_ms) }}</span>
           <a v-if="detail.deezer_track" class="button button-secondary icon-button shrink-0"
             :href="`https://www.deezer.com/track/${detail.deezer_track.id}`" target="_blank" rel="noopener noreferrer"
             :aria-label="`Открыть в Deezer: ${detail.deezer_track.artist} — ${detail.deezer_track.title}`" title="Открыть в Deezer">
@@ -50,33 +90,14 @@ function resultMessage(): string {
             </svg>
           </a>
         </div>
-        <template v-if="'answer_text' in detail">
-          <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
-            {{ detail.skipped ? 'Ответ пропущен.' : detail.answer_text === null ? 'Время вышло — ответ не отправлен.' : `Ваш ответ: ${detail.answer_text}` }}
-            <span v-if="detail.answer_text !== null" class="sr-only">{{ detail.is_correct ? 'Засчитан.' : 'Не засчитан.' }}</span>
-          </p>
-          <p class="play-correct-answer">Исполнитель: {{ detail.correct_artist }}</p>
-          <p v-if="detail.song_title" class="play-correct-answer">Песня: {{ detail.song_title }}</p>
-        </template>
-        <template v-else>
-          <p :class="detail.is_correct ? 'play-answer-correct' : 'play-answer-incorrect'">
-            {{ detail.skipped ? 'Ответ пропущен.' : detail.chosen_option_id === null ? 'Время вышло — ответ не выбран.' : `Ваш ответ: ${optionText(detail.question_id, detail.chosen_option_id)}` }}
-          </p>
-          <p v-if="!detail.is_correct" class="play-correct-answer">
-            Правильный ответ: {{ optionText(detail.question_id, detail.correct_option_id) }}
-          </p>
-        </template>
-        <p v-if="'duration_ms' in detail">Время: {{ (detail.duration_ms / 1000).toFixed(3) }} с</p>
       </li>
-    </ol>
-    <div class="editor-actions">
-      <template v-if="!guest">
-        <RouterLink :to="{ name: isOwner ? 'quizzes' : 'quiz-catalog', query: route.query }" class="button button-primary">К списку квизов</RouterLink>
-        <RouterLink v-if="isOwner" :to="{ name: 'quiz-attempts', params: { id: quizId }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
-        <RouterLink v-else :to="{ name: 'my-attempts' }" class="button button-secondary">Мои прохождения</RouterLink>
-      </template>
-      <button v-if="ranked || guest" type="button" :class="['button', guest ? 'button-primary' : 'button-secondary']"
-        @click="$emit('practice')">Пройти ещё раз</button>
+      </ol>
+    </section>
+    <div v-if="!guest" class="editor-actions">
+      <RouterLink v-if="isOwner" :to="{ name: 'quiz-attempts', params: { id: quizId }, query: route.query }" class="button button-secondary">История прохождений</RouterLink>
+      <RouterLink v-else :to="{ name: 'my-attempts' }" class="button button-secondary">Мои прохождения</RouterLink>
     </div>
   </div>
 </template>
+
+<style scoped src="./QuizPlayResult.css"></style>

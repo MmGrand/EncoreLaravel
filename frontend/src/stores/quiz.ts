@@ -2,6 +2,7 @@ import { isAxiosError } from 'axios'
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { api, initializeCsrf } from '../lib/api'
+import type { AvatarKey } from '../lib/profile'
 
 export interface QuizOption {
   id?: number
@@ -17,6 +18,7 @@ export const DAILY_QUIZ_QUESTION_COUNT = 7
 interface DailyQuizCard {
   quiz_id: number
   title: string
+  has_result?: boolean
 }
 
 export interface DailyQuizzes {
@@ -60,6 +62,7 @@ export interface QuizSummary {
   reserved_until?: string | null
   creator_name?: string
   creator_profile_id?: number | null
+  has_result?: boolean
 }
 
 export type QuizSort = 'newest' | 'oldest' | 'title_asc' | 'title_desc'
@@ -122,20 +125,26 @@ export interface QuizForPlay extends Omit<QuizSummary, 'creator_name' | 'creator
 
 export type RankedAnswer = QuizAttemptDetail & { duration_ms: number }
 
+export interface PlayedAnswer {
+  question: QuizPlayQuestion
+  answer: QuizAttemptDetail & { duration_ms?: number }
+}
+
 export interface RankedResult extends QuizAttemptResult {
-  duration_ms: number
-  details: RankedAnswer[]
+  duration_ms: number | null
+  average_duration_ms: number | null
+  details: PlayedAnswer['answer'][]
   questions: QuizPlayQuestion[]
 }
 
 export type RankedPlayState =
-  | { status: 'ready'; total: number; question: QuizPlayQuestion | null }
-  | { status: 'question'; total: number; index: number; remaining_ms: number; question: QuizPlayQuestion; playback_url?: string }
-  | { status: 'answered'; total: number; index: number; question: QuizPlayQuestion; answer: RankedAnswer; next_question: QuizPlayQuestion | null }
+  | { status: 'ready'; total: number; question: QuizPlayQuestion | null; history: PlayedAnswer[] }
+  | { status: 'question'; total: number; index: number; remaining_ms: number; question: QuizPlayQuestion; playback_url?: string; history: PlayedAnswer[] }
+  | { status: 'answered'; total: number; index: number; question: QuizPlayQuestion; answer: RankedAnswer; next_question: QuizPlayQuestion | null; history: PlayedAnswer[] }
   | { status: 'completed'; total: number; result: RankedResult }
 
 export interface LeaderboardPage {
-  data: Array<{ id: number; place: number; user_name: string; profile_id: number | null; score: number; total: number; duration_ms: number }>
+  data: Array<{ id: number; place: number; user_name: string; profile_id: number | null; avatar_key: AvatarKey | null; is_current_user: boolean; score: number; total: number; duration_ms: number; average_duration_ms: number | null }>
   meta: { quiz_title: string; current_page: number; last_page: number; total: number }
 }
 
@@ -182,6 +191,7 @@ export interface MyQuizAttempt {
   id: number
   quiz_id: number
   quiz_title: string
+  result_available?: boolean
   score: number
   total: number
   created_at: string

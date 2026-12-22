@@ -26,6 +26,8 @@ describe('published quiz catalog', () => {
         is_published: true,
         creator_name: 'Закрытый автор',
         creator_profile_id: null,
+        publication_mode: 'ranked',
+        has_result: true,
       }],
       meta: { current_page: 1, last_page: 1, total: 1 },
     })
@@ -56,6 +58,7 @@ describe('published quiz catalog', () => {
     expect(leaderboard.getAttribute('href')).toBe('/quizzes/12/leaderboard')
     const playLink = container.querySelector<HTMLAnchorElement>('a.button-primary')!
     expect(playLink.parentElement?.classList.contains('quiz-card-actions')).toBe(true)
+    expect(container.querySelector('a[href="/quizzes/13/play"]')?.textContent).toBe('Мой результат')
     playLink.click()
     await vi.waitFor(() => expect(router.currentRoute.value.name).toBe('quiz-play'))
     expect(router.currentRoute.value.params.id).toBe('12')

@@ -17,7 +17,7 @@ describe('quiz attempt history', () => {
         meta: { current_page: 1, last_page: 2, total: 2 },
       })
       .mockResolvedValueOnce({
-        data: [{ id: 2, quiz_id: 9, quiz_title: 'Музыка', score: 3, total: 3, created_at: '2026-12-07T11:00:00.000000Z' }],
+        data: [{ id: 2, quiz_id: 9, quiz_title: 'Музыка', result_available: false, score: 3, total: 3, created_at: '2026-12-07T11:00:00.000000Z' }],
         meta: { current_page: 2, last_page: 2, total: 2 },
       })
     vi.spyOn(store, 'loadStatistics').mockResolvedValue({
@@ -32,6 +32,7 @@ describe('quiz attempt history', () => {
         { path: '/my-attempts', name: 'my-attempts', component: MyQuizAttemptsView },
         { path: '/catalog', name: 'quiz-catalog', component: { template: '<div />' } },
         { path: '/quizzes/:id/attempts', name: 'quiz-attempts', component: { template: '<div />' } },
+        { path: '/quizzes/:id/play', name: 'quiz-play', component: { template: '<div />' } },
       ],
     })
     await router.push('/my-attempts')
@@ -48,6 +49,7 @@ describe('quiz attempt history', () => {
     const creatorPanel = container.querySelector<HTMLElement>('#creator-attempts-panel')!
     expect(playerTab.getAttribute('aria-selected')).toBe('true')
     expect(playerPanel.style.display).not.toBe('none')
+    expect(playerPanel.querySelector('a[href="/quizzes/9/play"]')?.textContent).toBe('Музыка')
     expect(creatorPanel.style.display).toBe('none')
 
     creatorTab.click()
@@ -64,6 +66,7 @@ describe('quiz attempt history', () => {
 
     Array.from(container.querySelectorAll('button')).find((button) => button.textContent?.includes('Далее'))!.click()
     await vi.waitFor(() => expect(playerPanel.querySelector('tbody')?.textContent).toContain('3 из 3'))
+    expect(playerPanel.querySelector('a[href="/quizzes/9/play"]')).toBeNull()
     expect(load).toHaveBeenLastCalledWith(2)
     expect(router.currentRoute.value.query.page).toBe('2')
 

@@ -13,7 +13,7 @@ class QuizCatalogController extends Controller
     public function index(QuizListRequest $request, QuizListReader $reader): AnonymousResourceCollection
     {
         return QuizResource::collection(
-            $reader->paginatePublished($request->validated())->withQueryString()
+            $reader->paginatePublished($request->validated(), $request->user('sanctum')?->id)->withQueryString()
         );
     }
 }

@@ -5,7 +5,7 @@ import QuizPlayQuestion from '../components/QuizPlayQuestion.vue'
 import QuizPlayResult from '../components/QuizPlayResult.vue'
 import RankedQuizPlay from '../components/RankedQuizPlay.vue'
 import Breadcrumbs from '../components/Breadcrumbs.vue'
-import { QUESTION_TIME_MS, useQuizStore, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
+import { QUESTION_TIME_MS, useQuizStore, type PlayedAnswer, type QuizAttemptDetail, type QuizAttemptResult, type QuizForPlay, type QuizTextFeedback } from '../stores/quiz'
 
 const props = defineProps<{ guest?: boolean }>()
 const route = useRoute()
@@ -21,6 +21,7 @@ const revealingAnswer = ref(false)
 const revealError = ref('')
 const correctOptionId = ref<number | null>(null)
 const textFeedback = ref<QuizTextFeedback | null>(null)
+const history = ref<PlayedAnswer[]>([])
 const remainingTimeMs = ref(QUESTION_TIME_MS)
 const skippedQuestions = new Set<number>()
 const timerStarted = ref(false)
@@ -35,6 +36,12 @@ const currentAnswer = computed(() => currentQuestion.value === null ? undefined 
 const hasAnsweredCurrent = computed(() => currentAnswer.value !== undefined)
 const hasFeedback = computed(() => correctOptionId.value !== null || textFeedback.value !== null)
 const canAnswer = computed(() => timerStarted.value && remainingTimeMs.value > 0 && !hasAnsweredCurrent.value && !submitting.value)
+const continueLabel = computed(() => {
+  if (!quiz.value || !hasAnsweredCurrent.value || revealingAnswer.value || !hasFeedback.value || error.value) return undefined
+  if (currentIndex.value < quiz.value.questions.length - 1) return 'Следующий трек'
+  return submitting.value ? 'Проверяем ответы…' : 'Посмотреть результат'
+})
+
 function stopQuestionTimer(): void {
   if (questionTimer !== null) {
     clearInterval(questionTimer)
@@ -70,15 +77,23 @@ async function revealAnswer(): Promise<void> {
   revealingAnswer.value = true
   revealError.value = ''
   try {
+    let detail: QuizAttemptDetail
+    const common = { question_id: question.id, skipped: skippedQuestions.has(question.id) }
     if (question.answer_mode === 'text') {
-      const feedback = await store.checkTextAnswer(currentQuiz.id, question.id, typeof answer === 'string' ? answer : null, props.guest)
-      if (generation === loadGeneration && currentQuestion.value?.id === question.id) textFeedback.value = feedback
+      const submittedText = typeof answer === 'string' ? answer : null
+      const feedback = await store.checkTextAnswer(currentQuiz.id, question.id, submittedText, props.guest)
+      detail = { ...common, ...feedback, answer_text: submittedText }
     } else {
-      const optionId = await store.checkAnswer(currentQuiz.id, question.id, typeof answer === 'number' ? answer : null, props.guest)
-      if (generation === loadGeneration && currentQuestion.value?.id === question.id) {
-        if (!question.options.some(option => option.id === optionId)) throw new Error('Вариант ответа не найден.')
-        correctOptionId.value = optionId
-      }
+      const chosenOptionId = typeof answer === 'number' ? answer : null
+      const optionId = await store.checkAnswer(currentQuiz.id, question.id, chosenOptionId, props.guest)
+      if (!question.options.some(option => option.id === optionId)) throw new Error('Вариант ответа не найден.')
+      detail = { ...common, correct_option_id: optionId, chosen_option_id: chosenOptionId, is_correct: chosenOptionId === optionId }
+    }
+    if (generation !== loadGeneration || currentQuestion.value?.id !== question.id) return
+    if ('answer_text' in detail) textFeedback.value = detail
+    else correctOptionId.value = detail.correct_option_id
+    if (!history.value.some(entry => entry.question.id === question.id)) {
+      history.value.push({ question, answer: detail })
     }
   } catch {
     if (generation === loadGeneration && currentQuestion.value?.id === question.id) {
@@ -103,6 +118,7 @@ watch([() => route.params.id, () => props.guest, replay], async ([routeId, guest
   resetQuestionTimer()
   quiz.value = null
   answers.value = {}
+  history.value = []
   skippedQuestions.clear()
   currentIndex.value = 0
   result.value = null
@@ -142,6 +158,12 @@ function loadGuestAudio(): Promise<string> {
 function nextQuestion(): void {
   if (!hasAnsweredCurrent.value || !hasFeedback.value || !quiz.value || currentIndex.value >= quiz.value.questions.length - 1) return
   currentIndex.value += 1
+}
+
+function continuePlay(): void {
+  if (!quiz.value || !hasAnsweredCurrent.value || !hasFeedback.value || revealingAnswer.value || submitting.value) return
+  if (currentIndex.value < quiz.value.questions.length - 1) nextQuestion()
+  else void submit()
 }
 
 function answerQuestion(answer: number | string | null): void {
@@ -187,20 +209,6 @@ async function submit(): Promise<void> {
   }
 }
 
-async function startPractice(): Promise<void> {
-  if (!quiz.value || loading.value) return
-  const generation = loadGeneration
-  loading.value = true
-  error.value = ''
-  try {
-    const loaded = await store.loadForPlay(quiz.value.id)
-    if (generation === loadGeneration) quiz.value = loaded
-  } catch {
-    if (generation === loadGeneration) error.value = 'Не удалось начать тренировочное прохождение. Попробуйте ещё раз.'
-  } finally {
-    if (generation === loadGeneration) loading.value = false
-  }
-}
 </script>
 
 <template>
@@ -216,7 +224,7 @@ async function startPractice(): Promise<void> {
     <p v-if="loading" role="status" class="panel muted">Загрузка квиза…</p>
     <p v-if="error" role="alert" class="notice notice-error">{{ error }}</p>
 
-    <RankedQuizPlay v-if="!guest && quiz?.ranked" :quiz-id="quiz.id" :title="quiz.title" @practice="startPractice" />
+    <RankedQuizPlay v-if="!guest && quiz?.ranked" :quiz-id="quiz.id" :title="quiz.title" />
     <QuizPlayResult v-else-if="quiz && result" :quiz-id="quiz.id" :is-owner="quiz.is_owner"
       :questions="quiz.questions" :result="result" :ranked="false" :guest="guest"
       :unsaved="quiz.publication_mode === 'guest'" @practice="replay++" />
@@ -228,7 +236,8 @@ async function startPractice(): Promise<void> {
       :submitted-text="typeof currentAnswer === 'number' ? undefined : currentAnswer" :text-feedback="textFeedback"
       :can-answer="canAnswer" :can-skip="canAnswer" :skipped="hasAnsweredCurrent && skippedQuestions.has(currentQuestion.id)"
       :ranked="false" :load-playback-url="guest ? loadGuestAudio : undefined"
-      @started="startQuestionTimer" @answer="answerQuestion">
+      :history="history" :continue-label="continueLabel"
+      :continuing="submitting" @started="startQuestionTimer" @answer="answerQuestion" @continue="continuePlay">
       <p v-if="revealingAnswer" role="status" class="muted">Загружаем правильный ответ…</p>
       <p v-if="revealError" role="alert" class="notice notice-error">{{ revealError }}</p>
       <button
@@ -238,23 +247,6 @@ async function startPractice(): Promise<void> {
         @click="revealAnswer"
       >
         Повторить загрузку ответа
-      </button>
-      <button
-        v-else-if="hasAnsweredCurrent && !revealingAnswer && hasFeedback && currentIndex < quiz.questions.length - 1"
-        type="button"
-        class="button button-primary play-next"
-        @click="nextQuestion"
-      >
-        Следующий трек <span aria-hidden="true">→</span>
-      </button>
-      <button
-        v-else-if="hasAnsweredCurrent && !revealingAnswer && hasFeedback && !error"
-        type="button"
-        class="button button-primary play-next"
-        :disabled="submitting"
-        @click="submit"
-      >
-        {{ submitting ? 'Проверяем ответы…' : 'Посмотреть результат' }}
       </button>
       <button
         v-else-if="hasAnsweredCurrent && error && !result"
@@ -271,103 +263,4 @@ async function startPractice(): Promise<void> {
   </section>
 </template>
 
-<style>
-.play-page {
-  --play-accent: var(--accent);
-  --play-accent-muted: var(--accent-strong);
-  --play-card: var(--surface);
-  --play-card-hover: var(--surface-raised);
-  --play-border: var(--border);
-  --play-subtle: var(--muted);
-  --play-success: var(--success);
-  --play-danger: var(--danger);
-  --play-on-accent: var(--on-accent);
-  width: min(100%, 760px);
-  margin: 0 auto;
-  gap: 1.5rem;
-}
-
-.play-quiz-heading { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: .75rem 1.5rem; }
-.play-eyebrow { margin: 0; color: var(--play-subtle); font-size: .66rem; font-weight: 850; letter-spacing: .14em; }
-.play-quiz-heading .page-title { font-size: clamp(1.7rem, 5vw, 2.5rem); }
-.play-quiz-heading .page-description { max-width: 24rem; margin-top: 0; font-size: .85rem; }
-
-.play-question {
-  display: grid;
-  gap: 1.25rem;
-  padding: clamp(1rem, 4vw, 1.75rem);
-  border-color: var(--play-border);
-  border-radius: 1.5rem;
-  background: var(--play-card);
-}
-
-.play-question-meta { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
-.play-question-meta .section-title { margin: .45rem 0 0; color: var(--text); font-size: .95rem; }
-.play-question-meta .play-eyebrow { color: var(--play-accent); }
-.play-counter { color: var(--text); font-size: 1.35rem; font-weight: 850; font-variant-numeric: tabular-nums; }
-.play-counter span { color: var(--play-subtle); font-size: .85rem; }
-.play-question-progress, .play-timer-track { overflow: hidden; height: .4rem; border-radius: 999px; background: var(--surface-raised); }
-.play-question-progress span, .play-timer-track span { display: block; height: 100%; border-radius: inherit; background: var(--play-accent); }
-.play-question-progress span { transition: width .25s ease; }
-.play-timer { display: grid; gap: .5rem; }
-.play-timer-line { display: flex; align-items: center; justify-content: space-between; }
-.play-timer-line strong { color: var(--play-accent); font-size: 1.7rem; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1; }
-.play-timer-low .play-timer-line strong { color: var(--play-danger); }
-.play-timer-low .play-timer-track span { background: var(--play-danger); }
-.play-timer-track { height: .55rem; background: var(--surface-raised); }
-.play-question-body { display: grid; gap: .9rem; }
-.play-prompt h3 { margin: .4rem 0 0; color: var(--text); font-size: clamp(1.1rem, 4vw, 1.4rem); font-weight: 800; line-height: 1.35; }
-.play-prompt .play-eyebrow { color: var(--play-accent); }
-.play-question-body .audio-player { background: var(--play-card-hover); }
-.play-question-body .button-primary { background: var(--play-accent); color: var(--play-on-accent); }
-.play-question-body .audio-progress { accent-color: var(--play-accent); }
-
-.play-options { display: grid; gap: .65rem; margin: 0; padding: 0; border: 0; }
-.play-options legend { margin-bottom: .15rem; }
-.play-option {
-  display: grid;
-  grid-template-columns: 2.5rem minmax(0, 1fr) 1.4rem;
-  align-items: center;
-  gap: .8rem;
-  min-height: 4.1rem;
-  padding: .7rem .9rem;
-  border: 1px solid var(--play-border);
-  border-radius: 1.1rem;
-  background: var(--play-card-hover);
-  cursor: pointer;
-  transition: background .15s, border-color .15s, transform .15s;
-}
-.play-option:not(.play-option-disabled):hover { transform: translateY(-1px); border-color: var(--play-accent); background: var(--surface-input); }
-.play-option-disabled { cursor: default; }
-.play-options-answered .play-option:not(.play-option-selected):not(.play-option-correct) { opacity: .65; }
-.play-option input { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
-.play-option:not(.play-option-disabled):focus-within { outline: 3px solid var(--play-accent); outline-offset: 3px; }
-.play-option-selected { border-color: var(--play-accent); }
-.play-option-correct { border-color: var(--play-success); background: var(--play-card-hover); }
-.play-option-incorrect { border-color: var(--play-danger); background: var(--play-card-hover); }
-.play-option-number { color: var(--play-subtle); font-size: .75rem; font-weight: 850; font-variant-numeric: tabular-nums; }
-.play-option-text { color: var(--text); font-size: .95rem; font-weight: 700; overflow-wrap: anywhere; }
-.play-option-indicator { display: grid; width: 1.35rem; height: 1.35rem; place-items: center; border: 1px solid var(--border); border-radius: 50%; color: var(--play-on-accent); font-size: .8rem; font-weight: 900; }
-.play-option-correct .play-option-indicator { border-color: var(--play-success); background: var(--play-success); }
-.play-option-incorrect .play-option-indicator { border-color: var(--play-danger); background: var(--play-danger); }
-.play-next { margin-left: auto; }
-.play-next.button-primary { background: var(--play-accent); color: var(--play-on-accent); }
-.play-next.button-primary:hover:not(:disabled) { background: var(--play-accent-muted); }
-
-.play-result { display: grid; gap: 1.25rem; border-color: var(--play-border); background: var(--play-card); }
-.play-result-heading .play-eyebrow { margin-bottom: .5rem; color: var(--play-accent); }
-.play-result-heading .section-title { margin: 0; color: var(--text); }
-.play-review-list { display: grid; gap: .75rem; margin: 0; padding: 0; list-style: none; }
-.play-review-card { display: grid; gap: .45rem; padding: 1rem; border: 1px solid transparent; border-radius: 1rem; background: var(--play-card-hover); }
-.play-review-card h3, .play-review-card p { margin: 0; overflow-wrap: anywhere; }
-.play-review-card h3 { color: var(--text); font-size: .95rem; }
-.play-answer-correct { color: var(--play-success); font-size: .85rem; font-weight: 700; }
-.play-answer-incorrect { color: var(--danger); font-size: .85rem; font-weight: 700; }
-.play-correct-answer { color: var(--text); font-size: .85rem; }
-.play-result .button-primary { justify-self: start; background: var(--play-accent); color: var(--play-on-accent); }
-
-@media (max-width: 480px) {
-  .play-option { grid-template-columns: 2rem minmax(0, 1fr) 1.35rem; gap: .55rem; padding-inline: .7rem; }
-  .play-question { border-radius: 1.1rem; }
-}
-</style>
+<style src="./QuizPlayView.css"></style>
