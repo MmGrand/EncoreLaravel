@@ -48,7 +48,7 @@ class QuizAttemptWriter
                 return [...$existing->result_snapshot, 'is_saved' => true];
             }
 
-            return [...$this->evaluator->evaluate($quiz->load('questions.options'), $answers), 'is_saved' => false];
+            abort(409, 'Результат рейтингового квиза уже сохранён.');
         });
     }
 }

@@ -631,7 +631,7 @@ paths:
       tags: [Quizzes]
       operationId: getQuizForPlay
       summary: Получить квиз для прохождения
-      description: Владелец может проходить любой свой квиз; другим пользователям доступны только опубликованные. Если у игрока нет сохранённого результата, поле `ranked` равно `true`, а список вопросов пуст. В тренировочном режиме правильные варианты не раскрываются.
+      description: Владелец может проходить любой свой квиз; другим пользователям доступны только опубликованные. У игрока чужого рейтингового квиза поле `ranked` равно `true`, а список вопросов пуст, в том числе после завершения. Сохранённые итоги доступны через ranked-play.
       security:
         - sessionCookie: []
       responses:
@@ -705,15 +705,14 @@ paths:
       operationId: submitQuizAttempt
       summary: Отправить ответы на квиз
       description: |
-        Тренировочный режим доступен автору или игроку с сохранённым результатом,
-        в том числе старым результатом без времени.
+        Тренировочный режим доступен автору.
         Нужно передать ровно один ответ для каждого вопроса. `option_id: null`
         означает пропущенный ответ. Сервер вычисляет результат тренировки и
         возвращает `is_saved: false`. Тренировка автора не входит в историю,
         статистику и рейтинг. Результат другого игрока сохраняется в рейтинговом
         режиме. Для исторических результатов игроков с ключом идемпотентности
         повтор с тем же ключом и ответами возвращает сохранённый результат,
-        а с другими ответами возвращает 409. Тренировочный таймер проверяется
+        а новая попытка или другие ответы возвращают 409. Тренировочный таймер проверяется
         только на клиенте.
       security:
         - sessionCookie: []
@@ -739,7 +738,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Ключ идемпотентности уже использован для других ответов
+          description: Результат рейтингового прохождения уже сохранён или ключ идемпотентности использован для других ответов
         '422':
           $ref: '#/components/responses/ValidationError'
 
@@ -757,7 +756,7 @@ paths:
       tags: [Quizzes]
       operationId: revealCorrectAnswer
       summary: Проверить ответ или таймаут
-      description: Тренировочный режим доступен автору или игроку с сохранённым результатом. Передайте одно поле согласно формату квиза, `option_id` или `answer_text`. При таймауте передайте в этом поле `null`.
+      description: Тренировочный режим доступен автору. Передайте одно поле согласно формату квиза, `option_id` или `answer_text`. При таймауте передайте в этом поле `null`.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -778,7 +777,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '403':
-          description: У игрока ещё нет сохранённого результата
+          description: Тренировочный режим доступен только автору
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
@@ -897,7 +896,7 @@ paths:
       tags: [Quizzes]
       operationId: getRankedQuizPlay
       summary: Восстановить состояние рейтингового прохождения
-      description: В состоянии `ready` возвращается первый вопрос до запуска таймера. После ответа возвращается следующий вопрос в `next_question`. Просроченный вопрос автоматически записывается как пропуск с длительностью вопроса.
+      description: В состоянии `ready` возвращается первый вопрос до запуска таймера. После ответа возвращается следующий вопрос в `next_question`. Просроченный вопрос автоматически записывается как пропуск с длительностью вопроса. Если сохранён результат игрока, включая старый результат без сессии, возвращается `completed` с итогами.
       security:
         - sessionCookie: []
       responses:
@@ -970,7 +969,7 @@ paths:
         Первый ответ фиксируется сервером до раскрытия правильного варианта или исполнителя.
         В текстовом формате название песни появится в итогах квиза.
         `null` на начатом вопросе до дедлайна означает ручной пропуск.
-        При пропуске и по истечении времени начисляется ноль баллов, а к рейтинговому времени добавляются 30 секунд.
+        При пропуске и по истечении времени начисляется ноль баллов и фиксируется 30 секунд суммарного времени. Среднее рейтинговое время учитывает только правильные ответы. Клиент предлагает ручной пропуск в текстовом формате.
         Повтор того же ответа возвращает сохранённое состояние.
       security:
         - sessionCookie: []
@@ -1005,7 +1004,7 @@ paths:
       tags: [Quizzes]
       operationId: listQuizLeaderboard
       summary: Турнирная таблица квиза
-      description: Правильные ответы по убыванию, затем суммарное время по возрастанию; при равенстве результатов место общее. Учитываются результаты других игроков с записанным временем. По 20 записей на страницу.
+      description: Правильные ответы по убыванию, затем среднее время правильных ответов, округлённое до десятых секунды, по возрастанию. При равном счёте неизвестное время следует за известным; при равенстве результатов место общее. Учитываются результаты других игроков с записанным суммарным временем. По 20 записей на страницу.
       security:
         - sessionCookie: []
       parameters:
@@ -1483,7 +1482,7 @@ components:
         community:
           type: object
           nullable: true
-          required: [quiz_id, title, author]
+          required: [quiz_id, title, author, has_result]
           properties:
             quiz_id:
               type: integer
@@ -1491,16 +1490,20 @@ components:
               type: string
             author:
               type: string
+            has_result:
+              type: boolean
         automatic:
           type: object
           nullable: true
-          required: [quiz_id, title]
+          required: [quiz_id, title, has_result]
           properties:
             quiz_id:
               type: integer
             title:
               type: string
               description: Название темы выпуска.
+            has_result:
+              type: boolean
     Quiz:
       type: object
       required: [id, title, description, answer_mode, is_published, publication_mode, created_at, updated_at]
@@ -1530,6 +1533,9 @@ components:
           type: integer
           nullable: true
           description: Идентификатор открытого профиля автора в каталоге, либо null для закрытого профиля.
+        has_result:
+          type: boolean
+          description: У текущего авторизованного игрока есть сохранённый результат; присутствует в каталоге.
         created_at:
           type: string
           format: date-time
@@ -1561,10 +1567,10 @@ components:
           description: Текущий пользователь является автором квиза и может смотреть его историю прохождений.
         ranked:
           type: boolean
-          description: У игрока нет сохранённого результата, и он должен использовать серверный рейтинговый поток.
+          description: Игрок использует серверный рейтинговый поток для прохождения или просмотра сохранённых итогов.
         questions:
           type: array
-          description: Пустой список, если игроку нужно пройти квиз в рейтинговом режиме.
+          description: Пустой список для рейтингового потока.
           items:
             $ref: '#/components/schemas/PlayQuestion'
     RankedPlayState:
@@ -1599,6 +1605,17 @@ components:
           description: Следующий вопрос после сохранённого ответа, до запуска его таймера.
         answer:
           $ref: '#/components/schemas/RankedAnswer'
+        history:
+          type: array
+          description: Уже зафиксированные ответы в порядке вопросов. Присутствует в состояниях ready, question и answered; в completed используются result.details и result.questions.
+          items:
+            type: object
+            required: [question, answer]
+            properties:
+              question:
+                $ref: '#/components/schemas/PlayQuestion'
+              answer:
+                $ref: '#/components/schemas/RankedAnswer'
         result:
           $ref: '#/components/schemas/RankedResult'
     RankedAnswer:
@@ -1616,7 +1633,7 @@ components:
               description: Присутствует при ручном пропуске до окончания таймера.
     RankedResult:
       type: object
-      required: [score, total, duration_ms, details, questions, is_saved]
+      required: [score, total, duration_ms, average_duration_ms, details, questions, is_saved]
       properties:
         score:
           type: integer
@@ -1624,13 +1641,28 @@ components:
           type: integer
         duration_ms:
           type: integer
+          nullable: true
+          description: Суммарное время всех вопросов, либо null для старых результатов без времени.
+        average_duration_ms:
+          type: integer
+          nullable: true
+          multipleOf: 100
+          description: Среднее время правильных ответов в миллисекундах, округлённое до десятых секунды. Null при отсутствии верных ответов или данных о времени.
         is_saved:
           type: boolean
           enum: [true]
         details:
           type: array
+          description: Сохранённые ответы; пустой список, если данные не сохранились.
           items:
-            $ref: '#/components/schemas/RankedAnswer'
+            allOf:
+              - $ref: '#/components/schemas/QuizAttemptDetail'
+              - type: object
+                properties:
+                  duration_ms:
+                    type: integer
+                    minimum: 0
+                    maximum: 30000
         questions:
           type: array
           description: Вопросы и варианты для просмотра завершённого результата.
@@ -1644,7 +1676,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, place, user_name, profile_id, score, total, duration_ms, created_at]
+            required: [id, place, user_name, profile_id, avatar_key, is_current_user, score, total, duration_ms, average_duration_ms, created_at]
             properties:
               id:
                 type: integer
@@ -1656,12 +1688,25 @@ components:
                 type: integer
                 nullable: true
                 description: Идентификатор открытого профиля игрока, либо null для закрытого профиля.
+              avatar_key:
+                type: string
+                nullable: true
+                enum: [vinyl, cassette, headphones, microphone, synth, speaker, null]
+                description: Ключ аватара открытого профиля; null для маскота Encore или закрытого профиля.
+              is_current_user:
+                type: boolean
               score:
                 type: integer
               total:
                 type: integer
               duration_ms:
                 type: integer
+                description: Суммарное время всех вопросов в миллисекундах.
+              average_duration_ms:
+                type: integer
+                nullable: true
+                multipleOf: 100
+                description: Среднее время правильных ответов в миллисекундах, округлённое до десятых секунды. Null при отсутствии верных ответов или данных о времени.
               created_at:
                 type: string
                 format: date-time
@@ -1950,7 +1995,7 @@ components:
           type: array
           items:
             type: object
-            required: [id, quiz_id, quiz_title, score, total, created_at]
+            required: [id, quiz_id, quiz_title, result_available, score, total, created_at]
             properties:
               id:
                 type: integer
@@ -1958,6 +2003,9 @@ components:
                 type: integer
               quiz_title:
                 type: string
+              result_available:
+                type: boolean
+                description: Можно ли открыть сохранённые итоги с учётом доступности квиза.
               score:
                 type: integer
               total:

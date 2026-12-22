@@ -1,4 +1,4 @@
-﻿<script setup lang="ts">
+<script setup lang="ts">
 import axios from 'axios'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -234,6 +234,4 @@ async function signOut(): Promise<void> {
   </section>
 </template>
 
-<style scoped>
-.profile-settings-trigger:focus:not(:focus-visible) { outline: none; }
-</style>
+<style scoped src="./ProfileView.css"></style>

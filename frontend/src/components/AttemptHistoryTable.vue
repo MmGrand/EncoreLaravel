@@ -8,11 +8,13 @@ defineProps<{
     created_at: string
     quiz_id?: number
     quiz_title?: string
+    result_available?: boolean
     user_name?: string | null
   }>
   showQuiz?: boolean
   showPlayer?: boolean
   linkToQuizHistory?: boolean
+  linkToResult?: boolean
 }>()
 
 const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeStyle: 'short' })
@@ -36,6 +38,8 @@ const dateFormat = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeS
             :to="{ name: 'quiz-attempts', params: { id: attempt.quiz_id } }">
             {{ attempt.quiz_title }}
           </RouterLink>
+          <RouterLink v-else-if="linkToResult && attempt.quiz_id !== undefined && attempt.result_available !== false" class="text-link"
+            :to="{ name: 'quiz-play', params: { id: attempt.quiz_id } }">{{ attempt.quiz_title }}</RouterLink>
           <template v-else>{{ attempt.quiz_title }}</template>
         </td>
         <td v-if="showPlayer" role="cell" class="wrap-anywhere sm:px-3 sm:py-3">

@@ -34,7 +34,7 @@ class QuizController extends Controller
     {
         $quiz = Quiz::query()->findOrFail($id);
         abort_unless(Gate::forUser($request->user())->allows('play', $quiz), 404);
-        abort_unless($quiz->user_id === $request->user()->id || $quiz->attempts()->where('user_id', $request->user()->id)->exists(), 403, 'Сначала завершите рейтинговое прохождение.');
+        abort_unless($quiz->user_id === $request->user()->id, 403, 'Рейтинговые квизы доступны для одного прохождения.');
         $question = $quiz->questions()->with('options')->findOrFail($questionId);
 
         return response()->json($evaluator->feedback($quiz, $question, $request->validated()));

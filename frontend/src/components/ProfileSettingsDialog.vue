@@ -170,38 +170,4 @@ function close(): void {
   </Teleport>
 </template>
 
-<style scoped>
-.profile-settings {
-  position: fixed;
-  inset: 0;
-  width: min(54rem, 100% - 1rem);
-  height: min(40rem, 100dvh - 1rem);
-  margin: auto;
-  overflow: hidden;
-}
-.profile-settings[open] { display: grid; }
-.profile-settings::backdrop { background: rgb(10 9 16 / 76%); }
-:global(body:has(.profile-settings[open])) { overflow: hidden; }
-.profile-option {
-  display: grid;
-  justify-items: center;
-  gap: .375rem;
-  border: 1px solid var(--border);
-  background: var(--surface-raised);
-  cursor: pointer;
-  text-align: center;
-  font-size: .8125rem;
-}
-.profile-option:has(:checked) {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
-}
-.profile-option:has(:focus-visible) {
-  outline: 3px solid var(--accent);
-  outline-offset: 3px;
-}
-.profile-option:has(:disabled) {
-  cursor: not-allowed;
-  opacity: .6;
-}
-</style>
+<style scoped src="./ProfileSettingsDialog.css"></style>

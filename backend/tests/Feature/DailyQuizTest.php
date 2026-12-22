@@ -49,6 +49,9 @@ class DailyQuizTest extends TestCase
         $this->travel(1)->second();
         $this->getJson('/api/daily-quizzes/today')->assertJsonPath('data.community.quiz_id', $id);
         $this->getJson("/api/quizzes/$id/play")->assertOk();
+        $quiz->attempts()->create(['user_id' => $other->id, 'score' => 1, 'total' => 7, 'duration_ms' => 185000, 'created_at' => now()]);
+        $this->getJson('/api/daily-quizzes/today')->assertJsonPath('data.community.has_result', false);
+        $this->actingAs($other)->getJson('/api/daily-quizzes/today')->assertJsonPath('data.community.has_result', true);
     }
 
     public function test_only_completed_foreign_community_quizzes_unlock_the_calendar(): void

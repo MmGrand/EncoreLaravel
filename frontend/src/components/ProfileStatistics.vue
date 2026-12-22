@@ -82,6 +82,4 @@ function handleTabKeydown(event: KeyboardEvent): void {
   </section>
 </template>
 
-<style scoped>
-.profile-statistics { display: grid; gap: .85rem; }
-</style>
+<style scoped src="./ProfileStatistics.css"></style>

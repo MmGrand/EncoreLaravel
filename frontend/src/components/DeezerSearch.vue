@@ -109,12 +109,4 @@ async function select(result: Result): Promise<void> {
   </section>
 </template>
 
-<style scoped>
-.deezer-query {
-  padding-inline-end: 2.75rem;
-}
-
-.deezer-query::-webkit-search-cancel-button {
-  appearance: none;
-}
-</style>
+<style scoped src="./DeezerSearch.css"></style>

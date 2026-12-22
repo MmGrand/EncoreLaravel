@@ -83,7 +83,7 @@ onBeforeUnmount(() => {
         </div>
         <RouterLink v-if="!card.quiz && card.label === 'От сообщества'" class="button button-secondary self-start" :to="{ name: 'quiz-create', query: { calendar: '1' } }">Календарь выпусков</RouterLink>
         <div v-if="card.quiz" class="quiz-card-actions">
-          <RouterLink :to="{ name: 'quiz-play', params: { id: card.quiz.quiz_id } }" class="button button-primary">Играть</RouterLink>
+          <RouterLink :to="{ name: 'quiz-play', params: { id: card.quiz.quiz_id } }" class="button button-primary">{{ card.quiz.has_result ? 'Мой результат' : 'Играть' }}</RouterLink>
           <RouterLink :to="{ name: 'quiz-leaderboard', params: { id: card.quiz.quiz_id } }" class="button button-secondary">Рейтинг</RouterLink>
         </div>
       </li>
@@ -91,21 +91,4 @@ onBeforeUnmount(() => {
   </section>
 </template>
 
-<style scoped>
-.daily-poster {
-  padding: clamp(1.5rem, 4vw, 3rem);
-  min-height: 20rem;
-  background-position: center, right -3rem bottom -3rem;
-  background-repeat: no-repeat;
-  background-size: cover, auto 78%;
-  overflow-wrap: anywhere;
-}
-.community-poster {
-  background-color: #681f54;
-  background-image: linear-gradient(105deg, #681f54 8%, #681f54aa 55%, transparent), url(/avatars/vinyl.webp);
-}
-.genre-poster {
-  background-color: #124c57;
-  background-image: linear-gradient(105deg, #124c57 8%, #124c57aa 55%, transparent), url(/avatars/synth.webp);
-}
-</style>
+<style scoped src="./HomeView.css"></style>

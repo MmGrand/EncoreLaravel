@@ -23,10 +23,11 @@ class QuizListReader
     /**
      * @param  array{search?: string|null, sort?: string, page?: int|string}  $data
      */
-    public function paginatePublished(array $data): LengthAwarePaginator
+    public function paginatePublished(array $data, ?int $viewerId = null): LengthAwarePaginator
     {
         return $this->paginateQuery(
-            Quiz::query()->with('user:id,name,is_profile_public')->where('is_published', true)->whereDoesntHave('dailyRelease'),
+            Quiz::query()->with('user:id,name,is_profile_public')->where('is_published', true)->whereDoesntHave('dailyRelease')
+                ->when($viewerId !== null, fn (Builder $query) => $query->withExists(['attempts as has_result' => fn (Builder $attempts) => $attempts->where('user_id', $viewerId)])),
             $data
         );
     }

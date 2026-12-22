@@ -10,8 +10,7 @@ class QuizPlayResource extends JsonResource
 {
     public function toArray(Request $request): array
     {
-        $ranked = $this->user_id !== $request->user()?->id
-            && ! $this->attempts()->where('user_id', $request->user()?->id)->exists();
+        $ranked = $this->user_id !== $request->user()?->id;
 
         return [
             'id' => $this->id,
