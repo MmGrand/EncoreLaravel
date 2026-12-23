@@ -9,8 +9,11 @@ info:
 
     Для браузерного клиента сначала запросите `GET /sanctum/csrf-cookie`, затем
     отправляйте cookies вместе с запросами и передавайте значение cookie
-    `XSRF-TOKEN` в заголовке `X-XSRF-TOKEN`. Сессионная cookie по умолчанию
+    `XSRF-TOKEN` после URL-декодирования в заголовке `X-XSRF-TOKEN` при
+    изменяющих запросах. Ошибка проверки CSRF возвращает статус 419.
+    Сессионная cookie по умолчанию
     называется `encore-session` (имя можно изменить через `SESSION_COOKIE`).
+    Маршруты GET также поддерживают HEAD без тела ответа.
 servers:
   - url: http://localhost:8000
     description: Локальный API
@@ -229,7 +232,8 @@ paths:
       description: |
         Процент округляется до целого и вычисляется по суммарному числу
         правильных ответов и вопросов. При отсутствии попыток он равен null.
-        Учитываются прохождения других игроков. Отображаются пять последних
+        Число собственных квизов исключает ежедневные выпуски. В статистике
+        попыток учитываются прохождения других игроков. Отображаются пять последних
         попыток с текущими названиями квизов;
         история удалённого квиза не учитывается.
       security:
@@ -295,11 +299,11 @@ paths:
       tags: [Quizzes]
       operationId: getDailyQuizzes
       summary: Получить текущие ежедневные выпуски
-      description: Дата меняется в 00:00 по Москве. Каждый из двух слотов может быть пустым.
+      description: Дата меняется в 00:00 по Москве. Каждый из двух слотов может быть пустым. Для авторизованного игрока has_result отражает наличие сохранённой попытки в соответствующем выпуске, для гостя равно false.
       security: []
       responses:
         '200':
-          description: Общая для всех пара выпусков на текущую дату
+          description: Выпуски на текущую дату и персональные признаки завершения
           content:
             application/json:
               schema:
@@ -419,8 +423,10 @@ paths:
 
   /api/daily-quizzes/calendar:
     get:
+      tags: [Quizzes]
       operationId: dailyCalendar
       summary: Календарь на 30 дней и допуск текущего автора
+      description: Календарь начинается с завтрашнего дня по Москве. Доступ получают администратор и игроки, завершившие семь разных чужих авторских выпусков с сохранённым временем.
       security: [{ sessionCookie: [] }]
       responses:
         '200':
@@ -437,14 +443,19 @@ paths:
                     type: array
                     items:
                       type: object
+                      required: [date, status, quiz_id]
                       properties:
                         date: { type: string, format: date }
                         status: { type: string, enum: [free, taken, scheduled, mine] }
                         quiz_id: { type: integer, nullable: true }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
   /api/daily-quizzes/reservations:
     post:
+      tags: [Quizzes]
       operationId: reserveDailyDate
       summary: Создать бронь или перенести собственный черновик
+      description: Бронь действует 24 часа или до начала выбранного дня по Москве. quiz_id позволяет перенести незапланированный черновик квиза дня.
       security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
@@ -463,16 +474,21 @@ paths:
             application/json:
               schema:
                 type: object
+                required: [quiz_id, expires_at]
                 properties:
                   quiz_id: { type: integer }
                   expires_at: { type: string, format: date-time }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
         '403': { description: Требуется семь авторских прохождений }
+        '404': { description: Черновик недоступен }
         '409': { description: Дата занята }
-        '422': { description: Дата вне календаря }
+        '422': { description: Некорректные данные или дата вне календаря }
   /api/quizzes/{id}/reservation:
     parameters:
       - $ref: '#/components/parameters/QuizId'
     delete:
+      tags: [Quizzes]
       operationId: releaseDailyReservation
       summary: Освободить дату с сохранением черновика
       security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
@@ -487,13 +503,20 @@ paths:
                 date: { type: string, format: date }
       responses:
         '204': { description: Дата освобождена }
-        '409': { description: Выпуск уже назначен }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '404': { description: Черновик недоступен }
+        '409': { description: Выпуск уже назначен или дата брони изменилась }
+        '422':
+          $ref: '#/components/responses/ValidationError'
   /api/quizzes/{id}/schedule:
     parameters:
       - $ref: '#/components/parameters/QuizId'
     put:
+      tags: [Quizzes]
       operationId: scheduleDailyQuiz
       summary: Назначить свой выпуск на забронированный день
+      description: Требуется ровно семь сохранённых вопросов. После назначения выпуск становится неизменяемым и доступен для прохождения с начала выбранного дня по Москве.
       security: [{ sessionCookie: [], csrfCookie: [], csrfHeader: [] }]
       requestBody:
         required: true
@@ -506,8 +529,12 @@ paths:
                 date: { type: string, format: date }
       responses:
         '204': { description: Выпуск назначен }
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403': { description: Автор не получил право на публикацию квиза дня }
+        '404': { description: Черновик недоступен }
         '409': { description: Требуется новая бронь }
-        '422': { description: Требуется ровно семь вопросов }
+        '422': { description: Некорректные данные или количество вопросов отличается от семи }
 
   /api/quizzes/{id}/publication:
     parameters:
@@ -516,7 +543,7 @@ paths:
       tags: [Quizzes]
       operationId: updateQuizPublication
       summary: Опубликовать квиз или снять его с публикации
-      description: Новый квиз из десяти вопросов публикуется для друзей. Для рейтингового выпуска используйте календарь. Смена выбранного режима запрещена, в том числе после снятия квиза с публикации.
+      description: Новый квиз из десяти вопросов публикуется для друзей. Для рейтингового выпуска используйте календарь. Смена выбранного режима запрещена, в том числе после снятия квиза с публикации. Для квизов с признаком legacy_publication действует исключение из требования десяти вопросов.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -536,12 +563,14 @@ paths:
                 $ref: '#/components/schemas/QuizEnvelope'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Назначенный ежедневный выпуск недоступен для изменения публикации
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
           description: Запрошенный режим отличается от режима первой публикации.
         '422':
-          $ref: '#/components/responses/ValidationError'
+          $ref: '#/components/responses/UnprocessableRequest'
 
   /api/quizzes/{id}:
     parameters:
@@ -550,6 +579,7 @@ paths:
       tags: [Quizzes]
       operationId: getQuiz
       summary: Получить квиз
+      description: Доступен владельцу обычного квиза или черновика. Назначенные ежедневные выпуски недоступны для редактирования.
       security:
         - sessionCookie: []
       responses:
@@ -561,6 +591,8 @@ paths:
                 $ref: '#/components/schemas/QuizEnvelope'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Назначенный ежедневный выпуск недоступен для редактирования
         '404':
           $ref: '#/components/responses/NotFound'
     head:
@@ -574,6 +606,8 @@ paths:
           description: Квиз доступен; тело ответа отсутствует
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Назначенный ежедневный выпуск недоступен для редактирования
         '404':
           $ref: '#/components/responses/NotFound'
     put:
@@ -583,7 +617,7 @@ paths:
       description: |
         Тело содержит весь квиз. Чтобы сохранить существующие вопросы и
         варианты, передайте их `id`; элементы без `id` создаются заново.
-        Доступны только собственные квизы. После начала рейтингового прохождения
+        Доступны только собственные квизы без назначенного ежедневного выпуска. После начала рейтингового прохождения
         вопросы, варианты и аудио изменить нельзя; название и описание доступны.
       security:
         - sessionCookie: []
@@ -604,14 +638,17 @@ paths:
                 $ref: '#/components/schemas/QuizEnvelope'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Назначенный ежедневный выпуск недоступен для редактирования
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          $ref: '#/components/responses/ValidationError'
+          $ref: '#/components/responses/UnprocessableRequest'
     delete:
       tags: [Quizzes]
       operationId: deleteQuiz
       summary: Удалить квиз
+      description: Удалить можно собственный обычный квиз или незапланированный черновик квиза дня.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -621,6 +658,8 @@ paths:
           description: Квиз удален
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: Назначенный ежедневный выпуск нельзя удалить
         '404':
           $ref: '#/components/responses/NotFound'
 
@@ -631,7 +670,7 @@ paths:
       tags: [Quizzes]
       operationId: getQuizForPlay
       summary: Получить квиз для прохождения
-      description: Владелец может проходить любой свой квиз; другим пользователям доступны только опубликованные. У игрока чужого рейтингового квиза поле `ranked` равно `true`, а список вопросов пуст, в том числе после завершения. Сохранённые итоги доступны через ranked-play.
+      description: Владелец может тренироваться в обычном собственном квизе. Другим пользователям доступны опубликованные рейтинговые квизы, а ежедневные выпуски открываются с начала назначенного дня по Москве. Для гостевых квизов используется отдельный guest-play. У игрока чужого рейтингового квиза поле `ranked` равно `true`, а список вопросов пуст, в том числе после завершения. Сохранённые итоги доступны через ranked-play.
       security:
         - sessionCookie: []
       responses:
@@ -685,6 +724,8 @@ paths:
                 $ref: '#/components/schemas/QuizAttemptHistoryPage'
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: История ещё не открывшегося ежедневного выпуска недоступна
         '404':
           $ref: '#/components/responses/NotFound'
     head:
@@ -698,6 +739,8 @@ paths:
           description: История доступна; тело ответа отсутствует
         '401':
           $ref: '#/components/responses/Unauthenticated'
+        '403':
+          description: История ещё не открывшегося ежедневного выпуска недоступна
         '404':
           $ref: '#/components/responses/NotFound'
     post:
@@ -709,8 +752,8 @@ paths:
         Нужно передать ровно один ответ для каждого вопроса. `option_id: null`
         означает пропущенный ответ. Сервер вычисляет результат тренировки и
         возвращает `is_saved: false`. Тренировка автора не входит в историю,
-        статистику и рейтинг. Результат другого игрока сохраняется в рейтинговом
-        режиме. Для исторических результатов игроков с ключом идемпотентности
+        статистику и рейтинг. Результат другого игрока сохраняется через
+        ranked-play. Для исторических результатов игроков с ключом идемпотентности
         повтор с тем же ключом и ответами возвращает сохранённый результат,
         а новая попытка или другие ответы возвращают 409. Тренировочный таймер проверяется
         только на клиенте.
@@ -812,7 +855,7 @@ paths:
       tags: [Audio]
       operationId: getGuestQuizAudio
       summary: Получить URL аудио вопроса гостевого квиза
-      description: URL действует одну минуту. Снятие квиза с публикации прекращает выдачу новых URL.
+      description: Подписанный URL WAV действует одну минуту. Для превью адрес и срок действия определяет Deezer. Снятие квиза с публикации прекращает выдачу новых URL.
       security: []
       responses:
         '200':
@@ -823,8 +866,12 @@ paths:
                 $ref: '#/components/schemas/AudioPlaybackUrl'
         '404':
           $ref: '#/components/responses/NotFound'
+        '422':
+          description: Превью Deezer недоступно
         '429':
           $ref: '#/components/responses/GuestRateLimited'
+        '503':
+          description: Deezer отключён или временно недоступен
 
   /api/quizzes/{id}/guest-play/questions/{questionId}/answer:
     parameters:
@@ -922,10 +969,12 @@ paths:
         Первая команда создаёт попытку и блокирует изменение формата и вопросов квиза.
         Сервер запускает таймер на 30 секунд для WAV и Deezer.
         Перед первым запуском вопроса Deezer сервер проверяет доступность ссылки на CDN.
-        При успешном старте возвращается playback_url. Загрузка в браузере входит во время.
-        Повторный запрос возвращает тот же вопрос.
+        При первом успешном старте вопроса Deezer возвращается playback_url.
+        Для WAV клиент отдельно запрашивает ссылку через audio/playback-url.
+        Загрузка в браузере входит во время.
+        Повторный запрос восстанавливает состояние текущего вопроса или его результат, если время уже истекло.
         Автор участвует только в тренировочном режиме. Если результат уже сохранён,
-        в том числе без времени, начать новую рейтинговую попытку нельзя.
+        в том числе без времени, начать новую рейтинговую попытку нельзя. Для завершённой серверной сессии возвращается состояние completed.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -944,7 +993,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '409':
-          description: Результат уже сохранён
+          description: Результат уже сохранён или вопрос изменился до старта
         '422':
           description: В квизе нет вопросов или превью недоступно
         '429':
@@ -1033,6 +1082,7 @@ paths:
       tags: [Audio]
       operationId: searchDeezer
       summary: Найти записи для вопроса
+      description: Поиск, запросы превью и выдача ссылок на загрузку и воспроизведение используют общий лимит в 20 запросов в минуту на пользователя.
       security:
         - sessionCookie: []
       parameters:
@@ -1062,7 +1112,7 @@ paths:
         '401':
           $ref: '#/components/responses/Unauthenticated'
         '422':
-          $ref: '#/components/responses/ValidationError'
+          $ref: '#/components/responses/UnprocessableRequest'
         '429':
           description: Превышен лимит запросов
         '503':
@@ -1107,7 +1157,7 @@ paths:
         Ограничение частоты — 20 запросов в минуту на пользователя. После
         получения ссылки загрузите WAV непосредственно в хранилище, используя
         `upload_url` и все заголовки из `headers`. Максимальный размер — 15 MiB;
-        ссылка действует 5 минут.
+        ссылка действует 5 минут, резервирование одноразовой загрузки — 24 часа.
       security:
         - sessionCookie: []
           csrfCookie: []
@@ -1138,8 +1188,8 @@ paths:
       operationId: createAudioPlaybackUrl
       summary: Получить временную ссылку для воспроизведения
       description: |
-        Владелец и игрок с сохранённым результатом могут получить ссылку
-        для доступного им квиза. Во время рейтинговой попытки доступно только аудио
+        Владелец может получить ссылку для доступного ему квиза.
+        Во время рейтинговой попытки другим игрокам доступно только аудио
         текущего начатого вопроса до истечения таймера. Для WAV ссылка действует 5 минут. Для превью адрес и срок действия определяет Deezer.
       security:
         - sessionCookie: []
@@ -1163,9 +1213,11 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
         '422':
-          $ref: '#/components/responses/ValidationError'
+          $ref: '#/components/responses/UnprocessableRequest'
         '429':
           description: Превышен лимит запросов
+        '503':
+          description: Deezer отключён или временно недоступен
 
 components:
   securitySchemes:
@@ -1223,6 +1275,14 @@ components:
         application/json:
           schema:
             $ref: '#/components/schemas/ValidationError'
+    UnprocessableRequest:
+      description: Ошибка проверки данных или нарушение условий выполнения операции
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/ValidationError'
+              - $ref: '#/components/schemas/MessageError'
     GuestRateLimited:
       description: Превышен общий лимит гостевых запросов с IP-адреса (120 в минуту).
   schemas:
@@ -1242,7 +1302,8 @@ components:
           example: maker@example.com
         deezer_enabled:
           type: boolean
-          description: Отображать поиск Deezer в редакторе.
+          enum: [true]
+          description: Присутствует при включённой интеграции Deezer.
     UserEnvelope:
       type: object
       required: [data]
@@ -1301,7 +1362,7 @@ components:
                       type: integer
                     ranked_game_count:
                       type: integer
-                      description: Число зачётных игр в опубликованных квизах.
+                      description: Число зачётных игр с записанным временем в чужих опубликованных квизах.
                     correct_percentage:
                       type: integer
                       nullable: true
@@ -1309,7 +1370,7 @@ components:
                 quizzes:
                   type: array
                   maxItems: 6
-                  description: Опубликованные квизы автора, сначала созданные позднее.
+                  description: Опубликованные обычные квизы автора, сначала созданные позднее. Ежедневные выпуски исключены.
                   items:
                     type: object
                     required: [id, title, publication_mode]
@@ -1455,7 +1516,7 @@ components:
           type: string
         audio_path:
           type: string
-          description: Присутствует в защищённых игровых ответах API. Гостевой клиент запрашивает URL по идентификатору вопроса.
+          description: Ключ воспроизведения. Отсутствует в гостевых вопросах и истории ответов рейтинговой попытки. Гостевой клиент запрашивает URL по идентификатору вопроса.
         audio_duration_ms:
           type: integer
           nullable: true
@@ -1506,7 +1567,7 @@ components:
               type: boolean
     Quiz:
       type: object
-      required: [id, title, description, answer_mode, is_published, publication_mode, created_at, updated_at]
+      required: [id, title, description, answer_mode, is_published, publication_mode, questions_locked, reserved_date, reserved_until, created_at, updated_at]
       properties:
         id:
           type: integer
@@ -1523,7 +1584,7 @@ components:
           $ref: '#/components/schemas/QuizPublicationMode'
         questions_locked:
           type: boolean
-          description: Вопросы заблокированы после начала рейтингового прохождения.
+          description: Вопросы заблокированы после начала рейтингового прохождения или назначения ежедневного выпуска.
         reserved_date: { type: string, format: date, nullable: true }
         reserved_until: { type: string, format: date-time, nullable: true }
         creator_name:
@@ -1663,6 +1724,9 @@ components:
                     type: integer
                     minimum: 0
                     maximum: 30000
+                  skipped:
+                    type: boolean
+                    description: Присутствует при ручном пропуске до окончания таймера.
         questions:
           type: array
           description: Вопросы и варианты для просмотра завершённого результата.
@@ -1765,6 +1829,7 @@ components:
       properties:
         quiz_count:
           type: integer
+          description: Число собственных квизов без назначенных ежедневных выпусков.
         attempt_count:
           type: integer
           description: Количество сохранённых прохождений квизов, созданных текущим пользователем
@@ -1892,7 +1957,7 @@ components:
     UpdateQuizRequest:
       type: object
       required: [title, questions]
-      description: Все вопросы используют один формат. После первого старта рейтингового прохождения можно изменить только название и описание квиза.
+      description: Все вопросы используют один формат. После первого старта рейтингового прохождения обычного квиза можно изменить только название и описание, передав неизменённые вопросы. Назначенные ежедневные выпуски редактировать нельзя.
       properties:
         title:
           type: string
@@ -2037,7 +2102,7 @@ components:
         publication_mode:
           type: string
           enum: [ranked, guest]
-          description: При первой публикации через этот маршрут применяется guest. Ранее опубликованные квизы сохраняют режим.
+          description: При первой публикации через этот маршрут допустим guest или отсутствие поля. Ранее опубликованные квизы сохраняют режим.
     CorrectAnswer:
       type: object
       oneOf:
@@ -2144,6 +2209,7 @@ components:
 
     MessageError:
       type: object
+      required: [message]
       properties:
         message:
           type: string
