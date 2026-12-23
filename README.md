@@ -1,56 +1,77 @@
 # Encore
 
-Encore — приложение для создания музыкальных квизов на Laravel и Vue.
+Encore — приложение для создания и прохождения музыкальных квизов. Угадывайте исполнителей, соревнуйтесь в квизах дня, создавайте собственные игры и делитесь ими с друзьями.
+
+## Возможности
+
+- Квизы с вариантами ответа или свободным вводом имени исполнителя.
+- Гостевые квизы по ссылке без регистрации и рейтинговые квизы с одной зачётной попыткой.
+- Ежедневные выпуски от сообщества и автоматические подборки Deezer при включённой интеграции.
+- Редактор 30-секундных аудиофрагментов с локальным сохранением черновиков.
+- Профили участников, рейтинг и история прохождений.
+
+## Интерфейс
+
+Скриншоты запущенного приложения с демонстрационными данными. Нажмите на изображение, чтобы открыть его в полном размере.
+
+[![Главная страница с квизами дня](docs/screenshots/daily-quizzes.png)](docs/screenshots/daily-quizzes.png)
+
+| Прохождение квиза | Редактор аудиовопроса |
+| --- | --- |
+| [![Игровой вопрос с аудиоплеером и таймером](docs/screenshots/quiz-play.png)](docs/screenshots/quiz-play.png) | [![Выбор аудиофрагмента и настройка вариантов ответа](docs/screenshots/quiz-editor.png)](docs/screenshots/quiz-editor.png) |
+
+[![Профиль участника, статистика и музыкальные предпочтения](docs/screenshots/profile.png)](docs/screenshots/profile.png)
+
+## Стек и структура
+
+| Каталог | Назначение |
+| --- | --- |
+| [backend/](backend/) | Laravel 13, PHP 8.5 в Docker, Sanctum, PostgreSQL |
+| [frontend/](frontend/) | Vue 3, TypeScript, Vite, Pinia, Tailwind CSS, Node.js 26 в Docker |
+| [docs/](docs/) | OpenAPI, дорожная карта и отложенные проверки |
+| [docker/](docker/) | Вспомогательные настройки локального окружения |
+
+Аудиофайлы хранятся в приватном S3-совместимом бакете. В локальном окружении используются PostgreSQL 19, MinIO и pgAdmin.
 
 ## Локальный запуск
 
-Требуется Docker с Compose.
+Установите Docker с Compose. Команды выполняются из корня репозитория в PowerShell.
 
-1. Создать локальные конфиги:
+1. При первом запуске создайте файлы окружения из шаблонов.
 
    ```powershell
    Copy-Item .env.example .env
    Copy-Item backend\.env.example backend\.env
    ```
 
-   Задать пароли PostgreSQL, pgAdmin и MinIO в корневом `.env`. При необходимости изменить `PGADMIN_DEFAULT_EMAIL`. Если `.env` уже существует, добавьте в него `PGADMIN_DEFAULT_EMAIL` и `PGADMIN_DEFAULT_PASSWORD` из примера.
+   Задайте пароли PostgreSQL, pgAdmin и MinIO в корневом `.env`. Если файлы уже существуют, сверяйте их с примерами и сохраняйте действующие настройки. `frontend/.env` для Compose не требуется.
 
-2. Собрать образы и сгенерировать ключ Laravel:
+2. Соберите образы и один раз сгенерируйте ключ Laravel.
 
    ```powershell
    docker compose build
-   docker compose run --rm api php artisan key:generate
+   docker compose run --rm --no-deps api php artisan key:generate
    docker compose up -d
    ```
 
-- Приложение: http://localhost:5173
-- API: http://localhost:8000
-- MinIO Console: http://localhost:9001
-- pgAdmin: http://127.0.0.1:8080
+   При запуске API применит миграции и подготовит бакет MinIO. Планировщик запускается автоматически.
 
-Для Laravel Boost в VS Code запустите API-контейнер и используйте сервер из
-`.mcp.json`. Локальный и production Docker-образы описаны в
-[backend README](backend/README.md).
+| Сервис | Адрес |
+| --- | --- |
+| Encore | <http://localhost:5173> |
+| Laravel API | <http://localhost:8000> |
+| Документация API | <http://localhost:8000/docs> при `APP_ENV=local` |
+| MinIO (S3 API / консоль) | <http://localhost:9000> / <http://localhost:9001> |
+| pgAdmin | <http://127.0.0.1:8080> |
+| PostgreSQL | `localhost:5432` |
 
-В pgAdmin войдите с `PGADMIN_DEFAULT_EMAIL` и `PGADMIN_DEFAULT_PASSWORD` из корневого `.env`. Сервер Encore PostgreSQL уже добавлен; при подключении введите `POSTGRES_PASSWORD`. Учётная запись и сервер создаются только при первой инициализации тома pgAdmin: последующие изменения `.env` не меняют их автоматически. При необходимости измените пароль учётной записи или параметры сервера в интерфейсе pgAdmin.
+Для остановки сервисов с сохранением данных используйте `docker compose down`. Состояние сервисов доступно через `docker compose ps`, журнал API — через `docker compose logs -f api`.
 
-PostgreSQL также использует `POSTGRES_USER`, `POSTGRES_PASSWORD` и `POSTGRES_DB` для создания базы только при первой инициализации тома. При использовании существующего тома значения в `.env` должны соответствовать уже созданным учётным данным и базе.
-
-API применяет миграции при запуске. Для загрузки в MinIO API использует внутренний `AWS_ENDPOINT`, а браузер — публичный `AWS_PUBLIC_ENDPOINT`; оба адреса должны указывать на одно хранилище.
-
-Для ручных проверок доступны [локальные демо-данные](backend/README.md#локальные-демо-данные).
-
-Локально очистку неиспользуемых аудиофайлов можно запустить вручную:
-
-```powershell
-docker compose exec api php artisan audio:cleanup
-```
-
-Локальный сервис `scheduler` запускает очистку аудио и подготовку квизов дня по расписанию. В production запускайте `php artisan schedule:run` каждую минуту. Настройка администратора и Deezer описана в [инструкции по квизам дня](backend/README.md#квизы-дня).
+Подробнее о переменных окружения, pgAdmin, демо-данных и планировщике см. в [документации backend](backend/README.md).
 
 ## Проверки
 
-Для backend-тестов нужна отдельная база PostgreSQL: тесты очищают её таблицы. Создайте её один раз и укажите имя, заканчивающееся на `_test`:
+Backend-тесты очищают таблицы. Используйте отдельную локальную PostgreSQL-базу с именем, оканчивающимся на `_test`. Создайте её один раз после запуска контейнеров.
 
 ```powershell
 docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" encore_test'
@@ -59,18 +80,14 @@ docker compose exec frontend npm test
 docker compose exec frontend npm run build
 ```
 
-CI запускает backend-тесты с отдельной базой PostgreSQL, frontend-тесты и сборку, а также сквозные E2E-тесты квиза при push в `main` и `develop` и при создании или обновлении pull request. Проверки аудио в браузерах в CI отложены; подробности — в [docs/deferred-checks.md](docs/deferred-checks.md). CI не выполняет деплой.
+GitHub Actions выполняет backend- и frontend-тесты, сборку frontend и изолированные E2E-тесты квизов при push в `main` и `develop` и при pull request. CI не развёртывает приложение.
 
-Отложенные ручные проверки браузеров и production-хранилища перечислены в [docs/deferred-checks.md](docs/deferred-checks.md).
+## Документация
 
-## API
+- [Backend](backend/README.md) — окружение, разработка, квизы дня и развёртывание.
+- [Frontend](frontend/README.md) — разработка, интерфейс, редактор и прохождение квизов.
+- [OpenAPI](docs/openapi.yaml) — контракт API и авторизация.
+- [Дорожная карта](docs/roadmap.md) — состояние возможностей и планы развития.
+- [Отложенные проверки](docs/deferred-checks.md) — браузеры и production-хранилище.
 
-Интерактивная API-документация для разработчиков доступна на backend по адресу
-`http://localhost:8000/docs` только при `APP_ENV=local`. Исходная спецификация
-OpenAPI: [docs/openapi.yaml](docs/openapi.yaml).
-
-API использует сессионную авторизацию Laravel Sanctum. Перед запросами из
-браузера получите CSRF cookie через `/sanctum/csrf-cookie` и отправляйте cookies
-вместе с заголовком `X-XSRF-TOKEN`. В production frontend и API должны
-находиться на одном сайте, использовать HTTPS и корректные настройки Sanctum и
-CORS.
+Правила разработки и Git Flow описаны в [AGENTS.md](AGENTS.md).
